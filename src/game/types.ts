@@ -57,6 +57,13 @@ export interface Player {
   level: number;
   invulnTimer: number;
   hitFlash: number;
+  // Animation polish
+  castTimer: number;
+  stepTimer: number;
+  squashX: number;
+  squashY: number;
+  facingScale: number;
+  levelUpGlow: number;
   // Echo Dash
   dashTimer: number;
   dashDirX: number;
@@ -82,6 +89,8 @@ export interface EchoClone {
   damage: number;
   detonated: boolean;
   volleyFired: boolean;
+  spawnAge: number;
+  castFlash: number;
 }
 
 export interface Shockwave {
@@ -108,6 +117,7 @@ export interface Projectile {
   hitIds: Set<number>;
   fromEnemy: boolean;
   color: string;
+  trail: Array<{ x: number; y: number }>;
 }
 
 export interface Enemy {
@@ -133,6 +143,40 @@ export interface Enemy {
   dashDirY: number;
   phase: number;
   name?: string;
+  // Animation polish
+  spawnAge: number;
+  castTimer: number;
+  stepTimer: number;
+  hitDirX: number;
+  hitDirY: number;
+  squashX: number;
+  squashY: number;
+  facingScale: number;
+}
+
+export interface Corpse {
+  kind: EnemyKind;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  angle: number;
+  facingScale: number;
+  radius: number;
+  life: number;
+  maxLife: number;
+  spinDir: number;
+}
+
+export interface AttackFlare {
+  x: number;
+  y: number;
+  angle: number;
+  radius: number;
+  life: number;
+  maxLife: number;
+  color: string;
+  kind: 'muzzle' | 'slash' | 'stomp';
 }
 
 export interface XpOrb {
