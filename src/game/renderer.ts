@@ -4,7 +4,6 @@ import {
   ARENA_HEIGHT,
   ARENA_WIDTH,
   COLORS,
-  COURTYARD_PILLARS,
   ENEMY_ARCHETYPES,
 } from './constants';
 import type { RenderState } from './engine';
@@ -96,7 +95,7 @@ export class GameRenderer {
     ctx.translate(offsetX, offsetY);
 
     this.drawCourtyardFloor(ctx, state);
-    this.drawBraziersBase(ctx);
+    this.drawBraziersBase(ctx, state);
     this.drawShockwaves(ctx, state);
     this.drawXpOrbs(ctx, state);
     this.drawPickups(ctx, state);
@@ -106,15 +105,15 @@ export class GameRenderer {
       this.drawEchoGroundRing(ctx, echo);
     }
 
-    // Ground stomp rings beneath heavy feet
+    // Ground stomp/frost rings beneath feet
     for (const fl of state.flares) {
-      if (fl.kind === 'stomp') this.drawFlare(ctx, fl);
+      if (fl.kind === 'stomp' || fl.kind === 'frost') this.drawFlare(ctx, fl);
     }
 
     // Y-sorted 2.5D entities (pillars, corpses, player, echoes, enemies) for crisp depth!
     const drawables: Array<{ y: number; draw: () => void }> = [];
 
-    for (const prop of COURTYARD_PILLARS) {
+    for (const prop of state.map.pillars) {
       drawables.push({
         y: prop.y,
         draw: () => this.drawPillar(ctx, prop),
@@ -152,10 +151,10 @@ export class GameRenderer {
 
     this.drawProjectiles(ctx, state);
     for (const fl of state.flares) {
-      if (fl.kind !== 'stomp') this.drawFlare(ctx, fl);
+      if (fl.kind !== 'stomp' && fl.kind !== 'frost') this.drawFlare(ctx, fl);
     }
     this.drawParticles(ctx, state);
-    this.drawAmbientMotes(ctx);
+    this.drawAmbientMotes(ctx, state);
     this.drawFloatingTexts(ctx, state);
 
     if (
@@ -168,7 +167,7 @@ export class GameRenderer {
 
     ctx.restore();
 
-    // Warm-dark atmospheric edge vignette
+    // Warm/cool atmospheric edge vignette per biome
     const vignette = ctx.createRadialGradient(
       width / 2,
       height / 2,
@@ -178,7 +177,7 @@ export class GameRenderer {
       Math.max(width, height) * 0.74
     );
     vignette.addColorStop(0, 'rgba(12, 14, 18, 0)');
-    vignette.addColorStop(1, 'rgba(8, 9, 12, 0.68)');
+    vignette.addColorStop(1, state.map.vignetteColor);
     ctx.fillStyle = vignette;
     ctx.fillRect(0, 0, width, height);
 
@@ -241,6 +240,10 @@ export class GameRenderer {
       ctx.fillRect(0, 0, ARENA_WIDTH, ARENA_HEIGHT);
     }
 
+    // Biome atmospheric tint (Frost Crypt blue / Sunken Forge ember / Ashen Ruins slate)
+    ctx.fillStyle = state.map.floorTint;
+    ctx.fillRect(0, 0, ARENA_WIDTH, ARENA_HEIGHT);
+
     // Center antique carved brass-stone medallion (storytelling landmark!)
     const cx = ARENA_WIDTH / 2;
     const cy = ARENA_HEIGHT / 2;
@@ -293,7 +296,7 @@ export class GameRenderer {
     ctx.lineWidth = 18;
     ctx.strokeRect(0, 0, ARENA_WIDTH, ARENA_HEIGHT);
 
-    ctx.strokeStyle = 'rgba(184, 146, 77, 0.55)';
+    ctx.strokeStyle = state.map.borderColor;
     ctx.lineWidth = 3;
     ctx.strokeRect(8, 8, ARENA_WIDTH - 16, ARENA_HEIGHT - 16);
 
@@ -303,21 +306,20 @@ export class GameRenderer {
     ctx.restore();
   }
 
-  private drawBraziersBase(ctx: CanvasRenderingContext2D): void {
+  private drawBraziersBase(ctx: CanvasRenderingContext2D, state: RenderState): void {
     const t = this.animTime;
+    const isCrypt = state.map.id === 'crypt';
     for (const b of this.braziers) {
       const flicker = 0.88 + 0.12 * Math.sin(t * 7.2 + b.phase);
       const glowR = 165 * flicker;
 
-      // Warm amber firelight pool on stone
       const pool = ctx.createRadialGradient(b.x, b.y, 4, b.x, b.y, glowR);
-      pool.addColorStop(0, 'rgba(232, 134, 52, 0.28)');
-      pool.addColorStop(0.45, 'rgba(196, 102, 42, 0.11)');
+      pool.addColorStop(0, state.map.brazierColor);
+      pool.addColorStop(0.45, isCrypt ? 'rgba(62, 130, 178, 0.11)' : 'rgba(196, 102, 42, 0.11)');
       pool.addColorStop(1, 'rgba(0, 0, 0, 0)');
       ctx.fillStyle = pool;
       ctx.fillRect(b.x - glowR, b.y - glowR, glowR * 2, glowR * 2);
 
-      // Antique brass brazier dish
       ctx.save();
       ctx.translate(b.x, b.y);
       ctx.fillStyle = 'rgba(0, 0, 0, 0.38)';
@@ -326,23 +328,22 @@ export class GameRenderer {
       ctx.fill();
 
       ctx.fillStyle = '#332d28';
-      ctx.strokeStyle = '#9c7d46';
+      ctx.strokeStyle = isCrypt ? '#6ba3c4' : '#9c7d46';
       ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.ellipse(0, 0, 12, 8, 0, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
 
-      // Flickering flame core
       const fH = 9 + Math.sin(t * 11 + b.phase) * 2.5;
-      ctx.fillStyle = '#e07a38';
+      ctx.fillStyle = isCrypt ? '#69b8e6' : '#e07a38';
       ctx.beginPath();
       ctx.moveTo(-6, -1);
       ctx.quadraticCurveTo(0, -fH - 5, 6, -1);
       ctx.closePath();
       ctx.fill();
 
-      ctx.fillStyle = '#f5d287';
+      ctx.fillStyle = isCrypt ? '#e3f5ff' : '#f5d287';
       ctx.beginPath();
       ctx.arc(0, -3, 3.6 * flicker, 0, Math.PI * 2);
       ctx.fill();
@@ -838,13 +839,19 @@ export class GameRenderer {
       ctx.restore();
     }
 
-    // Draw upright creature sprite with squash/stretch, flip, & smooth spawn
+    // Draw upright creature sprite with squash/stretch, status tint & smooth spawn
     ctx.save();
     ctx.globalAlpha = spawnT;
     ctx.translate(e.x, e.y + e.radius * 0.42 - bob);
     ctx.rotate(tilt);
     ctx.scale(facingX * e.squashX * flapX * spawnScale, e.squashY * flapY * spawnScale);
+    if (e.slowTimer > 0) {
+      ctx.filter = 'hue-rotate(170deg) saturate(1.25) brightness(1.08)';
+    } else if (e.burnTimer > 0) {
+      ctx.filter = 'sepia(0.45) saturate(1.8) brightness(1.06)';
+    }
     this.drawSpriteWithFlash(ctx, entry, -w / 2, -h + 8, w, h, e.hitFlash);
+    ctx.filter = 'none';
 
     // Lantern charge-up glow for shooter right before firing
     if (e.kind === 'shooter' && e.telegraphTimer > 0) {
@@ -902,13 +909,17 @@ export class GameRenderer {
     ctx.translate(fl.x, fl.y);
     ctx.globalAlpha = t * 0.9;
 
-    if (fl.kind === 'stomp') {
-      ctx.scale(1, 0.48);
+    if (fl.kind === 'stomp' || fl.kind === 'frost') {
+      ctx.scale(1, 0.52);
       ctx.strokeStyle = fl.color;
-      ctx.lineWidth = 3.5 * t;
+      ctx.lineWidth = (fl.kind === 'frost' ? 6 : 3.5) * t;
       ctx.beginPath();
       ctx.arc(0, 0, fl.radius * (0.45 + (1 - t) * 0.85), 0, Math.PI * 2);
       ctx.stroke();
+      if (fl.kind === 'frost') {
+        ctx.fillStyle = `rgba(124, 196, 232, ${(t * 0.2).toFixed(3)})`;
+        ctx.fill();
+      }
     } else if (fl.kind === 'slash') {
       ctx.rotate(fl.angle);
       ctx.strokeStyle = fl.color;
@@ -1031,7 +1042,7 @@ export class GameRenderer {
     }
   }
 
-  private drawAmbientMotes(ctx: CanvasRenderingContext2D): void {
+  private drawAmbientMotes(ctx: CanvasRenderingContext2D, state: RenderState): void {
     const t = this.animTime;
     for (const m of this.motes) {
       const x = ((m.x + m.vx * t) % ARENA_WIDTH + ARENA_WIDTH) % ARENA_WIDTH;
@@ -1039,7 +1050,7 @@ export class GameRenderer {
       const alpha = 0.18 + 0.22 * (0.5 + 0.5 * Math.sin(t * 2.2 + m.phase));
       ctx.save();
       ctx.globalAlpha = alpha;
-      ctx.fillStyle = m.warm ? '#f0c47a' : '#8ee0d1';
+      ctx.fillStyle = m.warm ? state.map.moteColorWarm : state.map.moteColorCool;
       ctx.beginPath();
       ctx.arc(x, y, m.size, 0, Math.PI * 2);
       ctx.fill();

@@ -112,10 +112,28 @@
 - [x] **La bàn chỉ hướng Boss (Offscreen Boss Radar):** Mũi tên ở viền màn hình kèm khoảng cách (`m`) khi Boss đứng ngoài tầm camera.
 - [x] **Cài đặt nâng cao trong `PauseModal`:** Bật/tắt riêng `SFX`, `Nhạc nền (BGM)`, `Rung màn hình`, và `Hiện/Ẩn số sát thương`.
 
-### V2+ — Còn Lại Để Phát Hành Public
-- [ ] **Hỗ trợ Mobile / Cảm ứng:** Joystick ảo bên trái + nút Echo Dash / Overdrive bên phải.
-- [ ] **Đa ngôn ngữ (VI / EN).**
-- [ ] **Deploy bản public:** Đưa lên Vercel / Netlify / GitHub Pages (hoặc itch.io HTML5 build).
+### V2+ — Đã Hoàn Thành Trên Nhánh `feat/v3-dungeon-roster-ui`
+- [x] **Trang Chọn Nhân Vật riêng (`HeroSelectScreen.tsx`) với 6 lớp nhân vật chinh phục hầm ngục:**
+  - *Chrono Ranger* (`F`: Mưa Tên Echo), *Ashen Duelist* (`F`: Bán Nguyệt Trảm), *Gilded Warden* (`F`: Khiên Thần Vệ), *Ember Pyromancer* (`F`: Vòng Thiên Thạch — nổ lan & thiêu đốt).
+  - Mở khóa bằng Mảnh Linh Hồn: *Frost Alchemist* (`160 ◈`, `F`: Độ Không Tuyệt Đối — làm chậm mạnh) & *Void Stalker* (`240 ◈`, `F`: Hố Đen Thời Gian — hút quái & chí mạng).
+- [x] **Trang Chọn Bản Đồ Hầm Ngục riêng (`MapSelectScreen.tsx`) với 3 tầng Biome:**
+  - *Tàn Tích Tro Tàn (Ashen Ruins)* — cân bằng (`×1.0`).
+  - *Hầm Mộ Băng Giá (Frost Crypt)* — ánh trăng lạnh, quái nhanh hơn, `+20% XP`, `+15% ◈`.
+  - *Lò Rèn Cổ Đại (Sunken Forge)* — rực lửa chật hẹp, quái trâu máu, `+25% XP`, `+35% ◈`.
+- [x] **Hệ thống Tiến Hóa Kỹ Năng / Cộng Hưởng Thẻ (`upgrades.ts`):** 15 thẻ (12 thường/hiếm/sử thi + **3 thẻ Tiến Hóa**):
+  - *Siêu Tân Tinh Echo* (`Tam Phân Ảnh Lv2 + Dư Chấn Lv2`) → Echo nổ bắn vòng 8 tia Nova!
+  - *Xuyên Tâm Linh Hồn* (`Lưỡi Phong Ấn Lv2 + Xuyên Giáp Lv2`) → +2 xuyên, +28% Crit, +25% ST.
+  - *Bộ Pháp Bão Tố* (`Nhịp Đồng Hồ Lv2 + Bước Chân Gió Lv2`) → tăng tốc bắn/chạy & giảm hồi chiêu mạnh.
+- [x] **Thiết kế lại UI mở thoáng (Open UI, bỏ kiểu đóng khung rập khuôn):**
+  - Màn hình Title nổi trực tiếp trên sân đá sống động; các trang Nhân vật / Hầm ngục / Đền cổ / Chiến thắng / Pause đều chuyển sang bố cục toàn màn hình với đường kẻ hairline tối giản.
+
+### V3.5 / V4 — Ý Tưởng Khác Biệt Để Đưa Game Ra Thị Trường
+- [ ] **Phòng / Sự Kiện Hầm Ngục Động (Dynamic Dungeon Rooms):** Cứ mỗi 90s mở cổng *Bệ Tế Huyết Ấn* hoặc *Hòm Cổ Ngữ* ngay trong đấu trường (đứng giữ vòng `4s` để mở khóa Relic hiếm / Boss phụ).
+- [ ] **Di Vật & Lời Nguyền (Relics + Risk/Reward Curses):** Chọn thêm vật phẩm thụ động mang cả lợi lẫn hại (ví dụ *Chén Hắc Ám*: `+40% ST` nhưng quái chạy nhanh hơn `15%`).
+- [ ] **Đa Pha Boss (Multi-phase Bosses):** Khi Boss tụt dưới `50% HP`, đổi màu ánh sáng, triệu hồi đệ và tung chiêu *Xoáy Đồng Hồ Cát*.
+- [ ] **Bẫy Môi Trường Tương Tác:** Lưới lửa phun định kỳ ở *Sunken Forge*, vùng băng trơn/chậm ở *Frost Crypt*, bệ rune tăng tốc khi đi qua.
+- [ ] **Đánh Đòn Chuyển Chế Độ (Echo Chain Reaction):** Nếu 2 Bóng Echo nằm gần nhau khi 1 bóng nổ, kích nổ dây chuyền tăng gấp rưỡi sát thương (*Combo Echo* — điểm khác biệt cực độc đáo!).
+- [ ] **Hỗ trợ Mobile / Cảm ứng**, **Đa ngôn ngữ (VI/EN)**, và **Deploy public (Vercel / itch.io HTML5)**.
 
 ---
 

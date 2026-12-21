@@ -10,6 +10,7 @@ export class InputHandler {
   private onBlurBound: () => void;
 
   private onDashPressed?: () => void;
+  private onSkillPressed?: () => void;
   private onOverdrivePressed?: () => void;
   private onRerollPressed?: () => void;
   private onPausePressed?: () => void;
@@ -20,6 +21,7 @@ export class InputHandler {
     private element: HTMLElement,
     handlers: {
       onDashPressed?: () => void;
+      onSkillPressed?: () => void;
       onOverdrivePressed?: () => void;
       onRerollPressed?: () => void;
       onPausePressed?: () => void;
@@ -28,6 +30,7 @@ export class InputHandler {
     }
   ) {
     this.onDashPressed = handlers.onDashPressed;
+    this.onSkillPressed = handlers.onSkillPressed;
     this.onOverdrivePressed = handlers.onOverdrivePressed;
     this.onRerollPressed = handlers.onRerollPressed;
     this.onPausePressed = handlers.onPausePressed;
@@ -65,6 +68,8 @@ export class InputHandler {
     if (!wasDown) {
       if (code === 'Space' || code === 'ShiftLeft' || code === 'ShiftRight') {
         this.onDashPressed?.();
+      } else if (code === 'KeyF') {
+        this.onSkillPressed?.();
       } else if (code === 'KeyE' || code === 'KeyQ') {
         this.onOverdrivePressed?.();
       } else if (code === 'KeyR') {

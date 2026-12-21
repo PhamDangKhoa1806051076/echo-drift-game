@@ -5,7 +5,7 @@ import {
   BASE_REROLLS_PER_RUN,
   COLORS,
   COMBO_TIMEOUT_SECONDS,
-  COURTYARD_PILLARS,
+  DUNGEON_MAP_BY_ID,
   ENEMY_ARCHETYPES,
   FINAL_BOSS_TIME_SECONDS,
   MAX_CORPSES,
@@ -36,6 +36,8 @@ import type {
   BannerAlert,
   BossHudInfo,
   Corpse,
+  DungeonMapDefinition,
+  DungeonMapId,
   EchoClone,
   Enemy,
   EnemyKind,
@@ -73,6 +75,7 @@ export interface RenderState {
   shakeY: number;
   lowHpPulse: number;
   overdriveActive: boolean;
+  map: DungeonMapDefinition;
   player: Player;
   echos: EchoClone[];
   shockwaves: Shockwave[];
@@ -120,7 +123,6 @@ export class GameEngine {
   private isNewRecord = false;
   private hitstopTimer = 0;
 
-  // Combo & Chrono Overdrive
   private combo = 0;
   private comboTimer = 0;
   private overdriveCharge = 0;
@@ -173,6 +175,12 @@ export class GameEngine {
           this.triggerDash();
         }
       },
+      onSkillPressed: () => {
+        if (this.phase === 'playing') {
+          this.sound.unlock();
+          this.triggerSignatureSkill();
+        }
+      },
       onOverdrivePressed: () => {
         if (this.phase === 'playing') {
           this.sound.unlock();
@@ -189,6 +197,12 @@ export class GameEngine {
           this.setPaused(true);
         } else if (this.phase === 'paused') {
           this.setPaused(false);
+        } else if (
+          this.phase === 'heroes' ||
+          this.phase === 'maps' ||
+          this.phase === 'shrine'
+        ) {
+          this.returnToMenu();
         }
       },
       onConfirmPressed: () => {
@@ -218,8 +232,13 @@ export class GameEngine {
     this.rafId = requestAnimationFrame(this.loop);
   }
 
+  private getCurrentMap(): DungeonMapDefinition {
+    return DUNGEON_MAP_BY_ID[this.save.selectedMap];
+  }
+
   private createPlayer(): Player {
     const classId = this.save.selectedClass;
+    const hero = HERO_CLASS_MAP[classId];
     const p: Player = {
       classId,
       x: ARENA_WIDTH / 2,
@@ -237,6 +256,12 @@ export class GameEngine {
       projectileSpeed: PLAYER_BASE.projectileSpeed,
       projectileCount: PLAYER_BASE.projectileCount,
       pierce: PLAYER_BASE.pierce,
+      critChance: PLAYER_BASE.critChance,
+      critMultiplier: PLAYER_BASE.critMultiplier,
+      splashRadius: 0,
+      slowOnHit: 0,
+      burnOnHit: 0,
+      echoNovaOnDetonate: false,
       magnetRange: PLAYER_BASE.magnetRange,
       xpMultiplier: 1,
       xp: 0,
@@ -244,6 +269,8 @@ export class GameEngine {
       level: 1,
       invulnTimer: 0,
       hitFlash: 0,
+      skillTimer: 0,
+      skillMaxCooldown: hero.skill.cooldown,
       castTimer: 0,
       stepTimer: 0,
       squashX: 1,
@@ -262,8 +289,9 @@ export class GameEngine {
       echoRadiusMultiplier: 1,
       trail: [],
     };
-    HERO_CLASS_MAP[classId].apply(p);
+    hero.apply(p);
     applyMetaUpgrades(p, this.save.metaLevels);
+    p.xpMultiplier *= this.getCurrentMap().xpRewardMult;
     return p;
   }
 
@@ -280,11 +308,19 @@ export class GameEngine {
     this.renderer.resize(width, height);
   }
 
-  // ── Public Controls ──────────────────────────────────────────────────────
+  // ── Public Controls & Navigation ─────────────────────────────────────────
+
+  public setPhase(next: 'menu' | 'heroes' | 'maps' | 'shrine'): void {
+    this.sound.unlock();
+    this.phase = next;
+    this.sound.setBgmIntensity(false);
+    this.emitSnapshot();
+  }
 
   public startNewRun(): void {
     this.sound.unlock();
     this.sound.setBgmIntensity(true);
+    const map = this.getCurrentMap();
     this.phase = 'playing';
     this.endless = false;
     this.time = 0;
@@ -326,13 +362,12 @@ export class GameEngine {
     this.upgradeLevels = createInitialUpgradeLevels();
     this.upgradeChoices = [];
     this.banner = {
-      text: 'WAVE 1',
-      subtext: 'WASD di chuyển · SPACE Echo Dash · E Overdrive',
-      color: '#e0b35a',
+      text: map.name.toUpperCase(),
+      subtext: `SPACE Dash · F ${HERO_CLASS_MAP[this.player.classId].skill.name} · E Overdrive`,
+      color: map.accent,
       life: 2.8,
     };
 
-    // Starter cluster away from center for immediate action
     for (let i = 0; i < 4; i++) {
       this.spawnEnemy('chaser', 380 + i * 28);
     }
@@ -431,10 +466,41 @@ export class GameEngine {
   }
 
   public selectHeroClass(classId: HeroClassId): void {
+    if (!this.save.unlockedClasses.includes(classId)) return;
     this.sound.unlock();
     this.save.selectedClass = classId;
     persistSave(this.save);
-    if (this.phase === 'menu') {
+    if (this.phase !== 'playing') {
+      this.player = this.createPlayer();
+    }
+    this.sound.playXp();
+    this.emitSnapshot();
+  }
+
+  public unlockHeroClass(classId: HeroClassId): void {
+    if (this.save.unlockedClasses.includes(classId)) {
+      this.selectHeroClass(classId);
+      return;
+    }
+    const def = HERO_CLASS_MAP[classId];
+    if (!def || this.save.soulShards < def.unlockCost) return;
+    this.sound.unlock();
+    this.save.soulShards -= def.unlockCost;
+    this.save.unlockedClasses.push(classId);
+    this.save.selectedClass = classId;
+    persistSave(this.save);
+    if (this.phase !== 'playing') {
+      this.player = this.createPlayer();
+    }
+    this.sound.playLevelUp();
+    this.emitSnapshot();
+  }
+
+  public selectMap(mapId: DungeonMapId): void {
+    this.sound.unlock();
+    this.save.selectedMap = mapId;
+    persistSave(this.save);
+    if (this.phase !== 'playing') {
       this.player = this.createPlayer();
     }
     this.sound.playXp();
@@ -453,7 +519,7 @@ export class GameEngine {
     this.save.soulShards -= cost;
     this.save.metaLevels[id] = current + 1;
     persistSave(this.save);
-    if (this.phase === 'menu') {
+    if (this.phase !== 'playing') {
       this.player = this.createPlayer();
     }
     this.sound.playLevelUp();
@@ -466,10 +532,113 @@ export class GameEngine {
     this.save.soulShards += refund;
     this.save.metaLevels = createInitialMetaLevels();
     persistSave(this.save);
-    if (this.phase === 'menu') {
+    if (this.phase !== 'playing') {
       this.player = this.createPlayer();
     }
     this.sound.playPickup();
+    this.emitSnapshot();
+  }
+
+  public triggerSignatureSkill(): void {
+    const p = this.player;
+    if (this.phase !== 'playing' || p.skillTimer > 0) return;
+
+    p.skillTimer = p.skillMaxCooldown;
+    p.castTimer = 1;
+    p.squashX = 1.26;
+    p.squashY = 0.78;
+    const hero = HERO_CLASS_MAP[p.classId];
+
+    if (p.classId === 'ranger') {
+      // Mưa Tên Echo: 8-direction radial barrage
+      for (let i = 0; i < 8; i++) {
+        const a = p.angle + (Math.PI * 2 * i) / 8;
+        this.spawnPlayerProjectile(p.x, p.y, a, Math.round(p.damage * 1.4), true, p.pierce + 1);
+      }
+      this.spawnShockwave(p.x, p.y, 140, hero.accent, 3.5);
+      this.sound.playEchoBlast();
+    } else if (p.classId === 'duelist') {
+      // Bán Nguyệt Trảm: wide frontal slash clearing bullets & shredding foes
+      this.spawnFlare(p.x + Math.cos(p.angle) * 28, p.y + Math.sin(p.angle) * 28, p.angle, 96, '#f0a69e', 'slash');
+      this.spawnShockwave(p.x, p.y, 125, hero.accent, 3);
+      for (let i = this.enemies.length - 1; i >= 0; i--) {
+        const e = this.enemies[i];
+        const dx = e.x - p.x;
+        const dy = e.y - p.y;
+        const d = Math.hypot(dx, dy);
+        if (d <= 155 + e.radius) {
+          this.damageEnemy(e, Math.round(p.damage * 3.1), true, true);
+        }
+      }
+      this.clearEnemyBullets(p.x, p.y, 150);
+      this.sound.playDash();
+      this.addShake(7);
+    } else if (p.classId === 'warden') {
+      // Khiên Thần Vệ: 1.8s invulnerable + huge knockback pulse
+      p.invulnTimer = Math.max(p.invulnTimer, 1.8);
+      this.spawnShockwave(p.x, p.y, 230, hero.accent, 5.5);
+      for (let i = this.enemies.length - 1; i >= 0; i--) {
+        const e = this.enemies[i];
+        const dx = e.x - p.x;
+        const dy = e.y - p.y;
+        const d = Math.hypot(dx, dy) || 1;
+        if (d <= 230 + e.radius) {
+          const force = e.kind === 'boss' || e.kind === 'miniboss' ? 80 : 340;
+          e.vx += (dx / d) * force;
+          e.vy += (dy / d) * force;
+          this.damageEnemy(e, Math.round(p.damage * 1.8), true, false);
+        }
+      }
+      this.clearEnemyBullets(p.x, p.y, 250);
+      this.sound.playOverdrive();
+      this.addShake(10);
+    } else if (p.classId === 'pyro') {
+      // Vòng Thiên Thạch: burning blast ring
+      this.spawnShockwave(p.x, p.y, 210, '#e07a38', 6);
+      this.spawnBurst(p.x, p.y, '#f5a962', 26, 290);
+      for (let i = this.enemies.length - 1; i >= 0; i--) {
+        const e = this.enemies[i];
+        if (Math.hypot(e.x - p.x, e.y - p.y) <= 215 + e.radius) {
+          e.burnTimer = Math.max(e.burnTimer, 3.8);
+          this.damageEnemy(e, Math.round(p.damage * 2.4), true, false);
+        }
+      }
+      this.sound.playEchoBlast();
+      this.addShake(10);
+    } else if (p.classId === 'frost') {
+      // Độ Không Tuyệt Đối: freeze/heavy slow all nearby enemies
+      this.spawnFlare(p.x, p.y, 0, 240, '#9ce2ff', 'frost');
+      this.spawnShockwave(p.x, p.y, 260, '#7cc4e8', 5);
+      for (let i = this.enemies.length - 1; i >= 0; i--) {
+        const e = this.enemies[i];
+        if (Math.hypot(e.x - p.x, e.y - p.y) <= 265 + e.radius) {
+          e.slowTimer = Math.max(e.slowTimer, 3.4);
+          this.damageEnemy(e, Math.round(p.damage * 1.65), true, false);
+        }
+      }
+      this.sound.playPickup();
+      this.addShake(7);
+    } else if (p.classId === 'void') {
+      // Hố Đen Thời Gian: pull all enemies into center & crit burst
+      this.spawnShockwave(p.x, p.y, 250, '#b494e8', 5);
+      this.spawnBurst(p.x, p.y, '#c4b5fd', 24, 240);
+      for (let i = this.enemies.length - 1; i >= 0; i--) {
+        const e = this.enemies[i];
+        const dx = p.x - e.x;
+        const dy = p.y - e.y;
+        const d = Math.hypot(dx, dy) || 1;
+        if (d <= 320) {
+          const pull = e.kind === 'boss' || e.kind === 'miniboss' ? 40 : Math.min(d - 55, 160);
+          e.x += (dx / d) * Math.max(0, pull);
+          e.y += (dy / d) * Math.max(0, pull);
+          this.damageEnemy(e, Math.round(p.damage * 2.5), true, true);
+        }
+      }
+      this.sound.playEchoBlast();
+      this.addShake(11);
+    }
+
+    this.spawnFloatingText(p.x, p.y - 38, `${hero.skill.name.toUpperCase()}!`, hero.accent, 15);
     this.emitSnapshot();
   }
 
@@ -481,6 +650,7 @@ export class GameEngine {
     this.overdriveTimer = OVERDRIVE_DURATION_SECONDS;
     this.player.dashCharges = this.player.dashMaxCharges;
     this.player.dashRechargeTimer = 0;
+    this.player.skillTimer = 0; // Reset signature skill too!
     this.player.invulnTimer = Math.max(this.player.invulnTimer, 0.7);
     this.spawnShockwave(this.player.x, this.player.y, 210, COLORS.overdrive, 5);
     this.spawnBurst(this.player.x, this.player.y, COLORS.overdrive, 20, 260);
@@ -518,13 +688,19 @@ export class GameEngine {
     this.phase = 'playing';
     this.sound.setBgmIntensity(true);
     this.player.invulnTimer = Math.max(this.player.invulnTimer, 0.45);
-    this.spawnShockwave(this.player.x, this.player.y, 130, def.accent, 4);
+    this.spawnShockwave(
+      this.player.x,
+      this.player.y,
+      def.rarity === 'evolution' ? 190 : 130,
+      def.accent,
+      def.rarity === 'evolution' ? 6 : 4
+    );
     this.spawnFloatingText(
       this.player.x,
       this.player.y - 32,
       `${def.title.toUpperCase()}!`,
       def.accent,
-      16
+      def.rarity === 'evolution' ? 18 : 16
     );
     this.sound.playXp();
 
@@ -542,7 +718,12 @@ export class GameEngine {
     this.lastFrameTime = now;
     const dt = Math.min(Math.max(rawDt, 0), MAX_DT);
 
-    if (this.phase === 'menu') {
+    if (
+      this.phase === 'menu' ||
+      this.phase === 'heroes' ||
+      this.phase === 'maps' ||
+      this.phase === 'shrine'
+    ) {
       this.updateMenu(dt);
     } else if (this.phase === 'playing') {
       if (this.hitstopTimer > 0) {
@@ -568,14 +749,15 @@ export class GameEngine {
     this.menuTime += dt;
     const centerX = ARENA_WIDTH / 2;
     const centerY = ARENA_HEIGHT / 2;
-    this.player.x = centerX + Math.cos(this.menuTime * 0.65) * 140;
-    this.player.y = centerY + Math.sin(this.menuTime * 0.65) * 85;
+    this.player.x = centerX + Math.cos(this.menuTime * 0.55) * 180;
+    this.player.y = centerY + Math.sin(this.menuTime * 0.55) * 105;
     this.player.angle = Math.atan2(
-      Math.cos(this.menuTime * 0.65) * 85,
-      -Math.sin(this.menuTime * 0.65) * 140
+      Math.cos(this.menuTime * 0.55) * 105,
+      -Math.sin(this.menuTime * 0.55) * 180
     );
     const targetFace = Math.cos(this.player.angle) < -0.12 ? -1 : 1;
-    this.player.facingScale += (targetFace - this.player.facingScale) * (1 - Math.exp(-12 * dt));
+    this.player.facingScale +=
+      (targetFace - this.player.facingScale) * (1 - Math.exp(-12 * dt));
     this.cameraX = centerX;
     this.cameraY = centerY;
 
@@ -592,8 +774,14 @@ export class GameEngine {
 
     this.menuPulseTimer -= dt;
     if (this.menuPulseTimer <= 0) {
-      this.menuPulseTimer = 1.65;
-      this.spawnShockwave(this.player.x, this.player.y, 130, COLORS.echoRing, 2.5);
+      this.menuPulseTimer = 1.9;
+      this.spawnShockwave(
+        this.player.x,
+        this.player.y,
+        140,
+        this.getCurrentMap().accent,
+        2.5
+      );
     }
 
     this.updateShockwaves(dt);
@@ -613,7 +801,6 @@ export class GameEngine {
     this.time += dt;
     this.shakeIntensity = Math.max(0, this.shakeIntensity - dt * 32);
 
-    // Combo decay
     if (this.combo > 0) {
       this.comboTimer -= dt;
       if (this.comboTimer <= 0) {
@@ -622,7 +809,6 @@ export class GameEngine {
       }
     }
 
-    // Chrono Overdrive timer
     if (this.overdriveTimer > 0) {
       this.overdriveTimer = Math.max(0, this.overdriveTimer - dt);
       if (Math.random() < dt * 16) {
@@ -653,7 +839,6 @@ export class GameEngine {
     this.updateFlares(dt);
     this.updateFloatingTexts(dt);
 
-    // Smooth camera follow clamped inside arena
     const smooth = 1 - Math.exp(-8.5 * dt);
     this.cameraX += (this.player.x - this.cameraX) * smooth;
     this.cameraY += (this.player.y - this.cameraY) * smooth;
@@ -679,8 +864,13 @@ export class GameEngine {
     }
   }
 
-  private resolvePillarCollision(entity: { x: number; y: number; radius: number }): void {
-    for (const pillar of COURTYARD_PILLARS) {
+  private resolvePillarCollision(entity: {
+    x: number;
+    y: number;
+    radius: number;
+  }): void {
+    const pillars = this.getCurrentMap().pillars;
+    for (const pillar of pillars) {
       const dx = entity.x - pillar.x;
       const dy = entity.y - pillar.y;
       const minDist = entity.radius + pillar.radius;
@@ -705,6 +895,7 @@ export class GameEngine {
     p.hitFlash = Math.max(0, p.hitFlash - dt * 5);
     p.castTimer = Math.max(0, p.castTimer - dt * 6);
     p.levelUpGlow = Math.max(0, p.levelUpGlow - dt * 1.4);
+    p.skillTimer = Math.max(0, p.skillTimer - dt * (isOverdrive ? 1.4 : 1));
 
     const sqEase = 1 - Math.exp(-14 * dt);
     p.squashX += (1 - p.squashX) * sqEase;
@@ -757,11 +948,8 @@ export class GameEngine {
 
     p.x += p.vx * dt;
     p.y += p.vy * dt;
-
-    // Collide with courtyard stone pillars (smooth sliding cover!)
     this.resolvePillarCollision(p);
 
-    // Keep player inside arena walls
     p.x = Math.max(p.radius + 16, Math.min(ARENA_WIDTH - p.radius - 16, p.x));
     p.y = Math.max(p.radius + 16, Math.min(ARENA_HEIGHT - p.radius - 16, p.y));
 
@@ -800,12 +988,10 @@ export class GameEngine {
       const worldY = this.input.mouseY + this.cameraY - this.viewHeight / 2;
       return Math.atan2(worldY - this.player.y, worldX - this.player.x);
     }
-
     const nearest = this.findNearestEnemy(this.player.x, this.player.y, 760);
     if (nearest) {
       return Math.atan2(nearest.y - this.player.y, nearest.x - this.player.x);
     }
-
     if (move.x !== 0 || move.y !== 0) {
       return Math.atan2(move.y, move.x);
     }
@@ -847,7 +1033,7 @@ export class GameEngine {
     p.squashX = 1.32;
     p.squashY = 0.74;
 
-    const echo: EchoClone = {
+    this.echos.push({
       id: this.nextEntityId++,
       x: p.x,
       y: p.y,
@@ -860,12 +1046,53 @@ export class GameEngine {
       volleyFired: false,
       spawnAge: 0,
       castFlash: 0,
-    };
-    this.echos.push(echo);
+    });
 
     this.spawnDust(p.x, p.y + 8, 7, '#a8e3d8');
     this.spawnBurst(p.x, p.y, COLORS.echoRing, 10, 170);
     this.sound.playDash();
+  }
+
+  private spawnPlayerProjectile(
+    originX: number,
+    originY: number,
+    angle: number,
+    damage: number,
+    isEcho: boolean,
+    pierceLeft: number
+  ): void {
+    const p = this.player;
+    const isCrit = Math.random() < p.critChance;
+    const finalDamage = isCrit ? Math.round(damage * p.critMultiplier) : damage;
+    const speed = isEcho ? p.projectileSpeed * 0.92 : p.projectileSpeed;
+    const startX = originX + Math.cos(angle) * 14;
+    const startY = originY + Math.sin(angle) * 14;
+    const heroAccent = HERO_CLASS_MAP[p.classId].accent;
+    this.projectiles.push({
+      id: this.nextEntityId++,
+      x: startX,
+      y: startY,
+      vx: Math.cos(angle) * speed,
+      vy: Math.sin(angle) * speed,
+      radius: isEcho ? 6.5 : isCrit ? 6.8 : 5.5,
+      damage: finalDamage,
+      isCrit,
+      life: 1.25,
+      pierceLeft,
+      splashRadius: p.splashRadius,
+      slowOnHit: p.slowOnHit,
+      burnOnHit: p.burnOnHit,
+      hitIds: new Set<number>(),
+      fromEnemy: false,
+      color: isCrit
+        ? '#f5d47a'
+        : this.overdriveTimer > 0 && !isEcho
+          ? COLORS.overdrive
+          : isEcho
+            ? COLORS.echoBullet
+            : heroAccent,
+      trail: [{ x: startX, y: startY }],
+    });
   }
 
   private firePlayerVolley(
@@ -881,31 +1108,7 @@ export class GameEngine {
 
     for (let i = 0; i < count; i++) {
       const a = baseAngle + startOffset + i * spreadStep;
-      const speed = isEcho
-        ? this.player.projectileSpeed * 0.92
-        : this.player.projectileSpeed;
-      const startX = originX + Math.cos(a) * 14;
-      const startY = originY + Math.sin(a) * 14;
-      this.projectiles.push({
-        id: this.nextEntityId++,
-        x: startX,
-        y: startY,
-        vx: Math.cos(a) * speed,
-        vy: Math.sin(a) * speed,
-        radius: isEcho ? 6.5 : 5.5,
-        damage,
-        life: 1.25,
-        pierceLeft: this.player.pierce,
-        hitIds: new Set<number>(),
-        fromEnemy: false,
-        color:
-          this.overdriveTimer > 0 && !isEcho
-            ? COLORS.overdrive
-            : isEcho
-              ? COLORS.echoBullet
-              : COLORS.playerBullet,
-        trail: [{ x: startX, y: startY }],
-      });
+      this.spawnPlayerProjectile(originX, originY, a, damage, isEcho, this.player.pierce);
     }
 
     if (!isEcho) {
@@ -918,11 +1121,22 @@ export class GameEngine {
       originY + Math.sin(baseAngle) * 20 - 10,
       baseAngle,
       isEcho ? 24 : 20,
-      isEcho ? COLORS.echoBullet : COLORS.playerBullet,
+      isEcho ? COLORS.echoBullet : HERO_CLASS_MAP[this.player.classId].accent,
       'muzzle'
     );
 
     this.sound.playShoot(isEcho);
+  }
+
+  private clearEnemyBullets(x: number, y: number, radius: number): void {
+    for (let i = this.projectiles.length - 1; i >= 0; i--) {
+      const proj = this.projectiles[i];
+      if (!proj.fromEnemy) continue;
+      if (Math.hypot(proj.x - x, proj.y - y) <= radius) {
+        this.spawnBurst(proj.x, proj.y, COLORS.enemyBullet, 4, 110);
+        this.projectiles.splice(i, 1);
+      }
+    }
   }
 
   private updateEchos(dt: number): void {
@@ -983,6 +1197,21 @@ export class GameEngine {
     this.addShake(9);
     this.sound.playEchoBlast();
 
+    // Evolution synergy: Echo detonation shoots an 8-bolt radial nova!
+    if (this.player.echoNovaOnDetonate) {
+      for (let k = 0; k < 8; k++) {
+        const a = (Math.PI * 2 * k) / 8;
+        this.spawnPlayerProjectile(
+          echo.x,
+          echo.y,
+          a,
+          Math.round(this.player.damage * 1.15),
+          true,
+          this.player.pierce + 1
+        );
+      }
+    }
+
     let killsFromEcho = 0;
     for (let i = this.enemies.length - 1; i >= 0; i--) {
       const e = this.enemies[i];
@@ -997,19 +1226,15 @@ export class GameEngine {
         e.x += dx * knock * (e.kind === 'boss' || e.kind === 'miniboss' ? 4 : 18);
         e.y += dy * knock * (e.kind === 'boss' || e.kind === 'miniboss' ? 4 : 18);
 
-        const killed = this.damageEnemy(e, echo.damage, true);
+        if (this.player.slowOnHit > 0) e.slowTimer = Math.max(e.slowTimer, this.player.slowOnHit);
+        if (this.player.burnOnHit > 0) e.burnTimer = Math.max(e.burnTimer, this.player.burnOnHit);
+
+        const killed = this.damageEnemy(e, echo.damage, true, false);
         if (killed) killsFromEcho += 1;
       }
     }
 
-    for (let i = this.projectiles.length - 1; i >= 0; i--) {
-      const proj = this.projectiles[i];
-      if (!proj.fromEnemy) continue;
-      if (Math.hypot(proj.x - echo.x, proj.y - echo.y) <= echo.radius) {
-        this.spawnBurst(proj.x, proj.y, COLORS.enemyBullet, 4, 110);
-        this.projectiles.splice(i, 1);
-      }
-    }
+    this.clearEnemyBullets(echo.x, echo.y, echo.radius);
 
     if (killsFromEcho >= 4) {
       this.hitstopTimer = 0.035;
@@ -1024,6 +1249,7 @@ export class GameEngine {
   }
 
   private updateWaveDirector(dt: number): void {
+    const map = this.getCurrentMap();
     const newWave = Math.min(99, 1 + Math.floor(this.time / 45));
     if (newWave > this.wave) {
       this.wave = newWave;
@@ -1031,7 +1257,7 @@ export class GameEngine {
         this.banner = {
           text: `WAVE ${newWave}`,
           subtext: this.getWaveSubtitle(newWave),
-          color: newWave >= 5 ? '#d96f66' : '#e0b35a',
+          color: newWave >= 5 ? '#d96f66' : map.accent,
           life: 2.3,
         };
       }
@@ -1039,12 +1265,12 @@ export class GameEngine {
 
     if (!this.miniBossSpawned && this.time >= MINIBOSS_TIME_SECONDS) {
       this.miniBossSpawned = true;
-      this.spawnBoss('miniboss', 'WARDEN ALPHA');
+      this.spawnBoss('miniboss', map.bossNames.mini);
     }
 
     if (!this.finalBossSpawned && this.time >= FINAL_BOSS_TIME_SECONDS) {
       this.finalBossSpawned = true;
-      this.spawnBoss('boss', 'CHRONO SOVEREIGN');
+      this.spawnBoss('boss', map.bossNames.final);
     }
 
     if (this.endless && this.time >= this.nextEndlessBossTime) {
@@ -1053,7 +1279,7 @@ export class GameEngine {
         (e) => e.kind === 'boss' || e.kind === 'miniboss'
       );
       if (!hasBoss) {
-        this.spawnBoss('boss', `CHRONO ECHO MK-${Math.floor(this.wave - 4)}`);
+        this.spawnBoss('boss', `${map.bossNames.final} MK-${Math.floor(this.wave - 4)}`);
       }
     }
 
@@ -1064,8 +1290,7 @@ export class GameEngine {
       const packSize = this.time < 60 ? 1 : this.time < 180 ? 2 : 3;
       for (let i = 0; i < packSize; i++) {
         if (this.enemies.length >= MAX_ENEMIES) break;
-        const kind = this.pickEnemyKind();
-        this.spawnEnemy(kind);
+        this.spawnEnemy(this.pickEnemyKind());
       }
     }
 
@@ -1098,7 +1323,7 @@ export class GameEngine {
       case 4:
         return 'Shooter bắn đạn tầm xa — nấp sau cột đá!';
       case 5:
-        return 'Áp lực tăng cao — tận dụng sóng Echo & Overdrive!';
+        return 'Áp lực tăng cao — tận dụng Echo & Kỹ năng [F]!';
       case 6:
         return 'Boss cuối sắp thức tỉnh...';
       default:
@@ -1109,9 +1334,7 @@ export class GameEngine {
   private pickEnemyKind(): EnemyKind {
     const r = Math.random();
     if (this.time < 40) return 'chaser';
-    if (this.time < 90) {
-      return r < 0.65 ? 'chaser' : 'swarm';
-    }
+    if (this.time < 90) return r < 0.65 ? 'chaser' : 'swarm';
     if (this.time < 135) {
       if (r < 0.5) return 'chaser';
       if (r < 0.78) return 'swarm';
@@ -1126,16 +1349,20 @@ export class GameEngine {
   private spawnEnemy(kind: EnemyKind, forceDist?: number): void {
     const angle = Math.random() * Math.PI * 2;
     const dist = forceDist ?? Math.max(this.viewWidth, this.viewHeight) * 0.58 + 60;
-    const x = this.player.x + Math.cos(angle) * dist;
-    const y = this.player.y + Math.sin(angle) * dist;
-    this.spawnEnemyAt(kind, x, y);
+    this.spawnEnemyAt(
+      kind,
+      this.player.x + Math.cos(angle) * dist,
+      this.player.y + Math.sin(angle) * dist
+    );
   }
 
   private spawnEnemyAt(kind: EnemyKind, rawX: number, rawY: number): void {
+    const map = this.getCurrentMap();
     const arch = ENEMY_ARCHETYPES[kind];
     const hpScale =
-      1 + this.time * 0.0042 + (this.endless ? (this.time - 300) * 0.006 : 0);
-    const speedScale = 1 + Math.min(0.45, this.time * 0.0012);
+      map.enemyHpMult *
+      (1 + this.time * 0.0042 + (this.endless ? (this.time - 300) * 0.006 : 0));
+    const speedScale = map.enemySpeedMult * (1 + Math.min(0.45, this.time * 0.0012));
     const x = Math.max(arch.radius + 20, Math.min(ARENA_WIDTH - arch.radius - 20, rawX));
     const y = Math.max(arch.radius + 20, Math.min(ARENA_HEIGHT - arch.radius - 20, rawY));
 
@@ -1155,6 +1382,9 @@ export class GameEngine {
       xpValue: arch.xpValue,
       scoreValue: arch.scoreValue,
       hitFlash: 0,
+      slowTimer: 0,
+      burnTimer: 0,
+      burnTickTimer: 0.4,
       attackTimer: kind === 'shooter' ? 1.4 + Math.random() * 1.1 : 2.2,
       telegraphTimer: 0,
       dashTimer: 0,
@@ -1175,21 +1405,16 @@ export class GameEngine {
   }
 
   private spawnBoss(kind: 'miniboss' | 'boss', name: string): void {
+    const map = this.getCurrentMap();
     const arch = ENEMY_ARCHETYPES[kind];
     const angle = Math.random() * Math.PI * 2;
-    const x = Math.max(
-      120,
-      Math.min(ARENA_WIDTH - 120, this.player.x + Math.cos(angle) * 440)
-    );
-    const y = Math.max(
-      120,
-      Math.min(ARENA_HEIGHT - 120, this.player.y + Math.sin(angle) * 440)
-    );
-
+    const x = Math.max(120, Math.min(ARENA_WIDTH - 120, this.player.x + Math.cos(angle) * 440));
+    const y = Math.max(120, Math.min(ARENA_HEIGHT - 120, this.player.y + Math.sin(angle) * 440));
     const hpMult =
-      kind === 'boss' && this.endless
+      map.enemyHpMult *
+      (kind === 'boss' && this.endless
         ? 1 + (this.time - FINAL_BOSS_TIME_SECONDS) * 0.0045
-        : 1;
+        : 1);
 
     const boss: Enemy = {
       id: this.nextEntityId++,
@@ -1203,11 +1428,14 @@ export class GameEngine {
       radius: arch.radius,
       hp: Math.round(arch.hp * hpMult),
       maxHp: Math.round(arch.hp * hpMult),
-      speed: arch.speed,
+      speed: arch.speed * map.enemySpeedMult,
       damage: arch.damage,
       xpValue: arch.xpValue,
       scoreValue: arch.scoreValue,
       hitFlash: 0,
+      slowTimer: 0,
+      burnTimer: 0,
+      burnTickTimer: 0.4,
       attackTimer: 2.0,
       telegraphTimer: 0,
       dashTimer: 0,
@@ -1244,7 +1472,20 @@ export class GameEngine {
       const e = this.enemies[i];
       e.hitFlash = Math.max(0, e.hitFlash - dt * 6);
       e.castTimer = Math.max(0, e.castTimer - dt * 5);
+      e.slowTimer = Math.max(0, e.slowTimer - dt);
       e.spawnAge += dt;
+
+      // Burn DoT ticks
+      if (e.burnTimer > 0) {
+        e.burnTimer = Math.max(0, e.burnTimer - dt);
+        e.burnTickTimer -= dt;
+        if (e.burnTickTimer <= 0) {
+          e.burnTickTimer = 0.45;
+          const burnDmg = Math.max(6, Math.round(p.damage * 0.42));
+          const dead = this.damageEnemy(e, burnDmg, false, false, '#f59e58');
+          if (dead) continue;
+        }
+      }
 
       const eq = 1 - Math.exp(-12 * dt);
       e.squashX += (1 - e.squashX) * eq;
@@ -1255,6 +1496,7 @@ export class GameEngine {
       const dist = Math.hypot(dx, dy) || 1;
       const nx = dx / dist;
       const ny = dy / dist;
+      const slowMult = e.slowTimer > 0 ? 0.42 : 1;
 
       const tFace = Math.cos(e.angle) < -0.1 ? -1 : 1;
       e.facingScale += (tFace - e.facingScale) * (1 - Math.exp(-14 * dt));
@@ -1262,18 +1504,19 @@ export class GameEngine {
       if (e.kind === 'shooter') {
         e.angle = Math.atan2(ny, nx);
         const preferred = 290;
+        const spd = e.speed * slowMult;
         if (dist > preferred + 40) {
-          e.vx += (nx * e.speed - e.vx) * 5 * dt;
-          e.vy += (ny * e.speed - e.vy) * 5 * dt;
+          e.vx += (nx * spd - e.vx) * 5 * dt;
+          e.vy += (ny * spd - e.vy) * 5 * dt;
         } else if (dist < preferred - 50) {
-          e.vx += (-nx * e.speed * 0.7 - e.vx) * 5 * dt;
-          e.vy += (-ny * e.speed * 0.7 - e.vy) * 5 * dt;
+          e.vx += (-nx * spd * 0.7 - e.vx) * 5 * dt;
+          e.vy += (-ny * spd * 0.7 - e.vy) * 5 * dt;
         } else {
-          e.vx += (-ny * e.speed * 0.65 - e.vx) * 4 * dt;
-          e.vy += (nx * e.speed * 0.65 - e.vy) * 4 * dt;
+          e.vx += (-ny * spd * 0.65 - e.vx) * 4 * dt;
+          e.vy += (nx * spd * 0.65 - e.vy) * 4 * dt;
         }
 
-        e.attackTimer -= dt;
+        e.attackTimer -= dt * slowMult;
         if (e.attackTimer <= 0.45 && e.attackTimer > 0) {
           e.telegraphTimer = 1;
           if (Math.random() < dt * 14) {
@@ -1311,14 +1554,15 @@ export class GameEngine {
           );
         }
       } else if (e.kind === 'miniboss' || e.kind === 'boss') {
-        this.updateBossBehavior(e, dt, nx, ny);
+        this.updateBossBehavior(e, dt * (e.slowTimer > 0 ? 0.62 : 1), nx, ny);
       } else {
         e.angle = Math.atan2(ny, nx);
-        e.vx += (nx * e.speed - e.vx) * 6 * dt;
-        e.vy += (ny * e.speed - e.vy) * 6 * dt;
+        const spd = e.speed * slowMult;
+        e.vx += (nx * spd - e.vx) * 6 * dt;
+        e.vy += (ny * spd - e.vy) * 6 * dt;
 
         if (e.kind === 'bruiser' || e.kind === 'chaser') {
-          e.stepTimer -= dt;
+          e.stepTimer -= dt * slowMult;
           if (e.stepTimer <= 0) {
             e.stepTimer = e.kind === 'bruiser' ? 0.58 : 0.34;
             if (e.kind === 'bruiser') {
@@ -1333,7 +1577,6 @@ export class GameEngine {
         }
       }
 
-      // Soft separation between nearby enemies
       for (let j = i - 1; j >= Math.max(0, i - 10); j--) {
         const other = this.enemies[j];
         const sdx = e.x - other.x;
@@ -1354,8 +1597,6 @@ export class GameEngine {
 
       e.x += e.vx * dt;
       e.y += e.vy * dt;
-
-      // Grounded creatures collide smoothly around pillars (flying Bat-Imp & Boss Sovereign glide slightly more freely? Keep solid for fair kiting!)
       if (e.kind !== 'swarm') {
         this.resolvePillarCollision(e);
       }
@@ -1382,12 +1623,7 @@ export class GameEngine {
     }
   }
 
-  private updateBossBehavior(
-    e: Enemy,
-    dt: number,
-    nx: number,
-    ny: number
-  ): void {
+  private updateBossBehavior(e: Enemy, dt: number, nx: number, ny: number): void {
     const isFinal = e.kind === 'boss';
     e.angle = Math.atan2(ny, nx);
 
@@ -1453,7 +1689,6 @@ export class GameEngine {
 
     e.vx += (nx * e.speed - e.vx) * 3.5 * dt;
     e.vy += (ny * e.speed - e.vy) * 3.5 * dt;
-
     e.attackTimer -= dt;
     if (e.attackTimer <= 0) {
       e.telegraphTimer = isFinal ? 0.65 : 0.72;
@@ -1478,8 +1713,12 @@ export class GameEngine {
       vy: Math.sin(angle) * speed,
       radius,
       damage,
+      isCrit: false,
       life: 3.4,
       pierceLeft: 0,
+      splashRadius: 0,
+      slowOnHit: 0,
+      burnOnHit: 0,
       hitIds: new Set<number>(),
       fromEnemy: true,
       color: COLORS.enemyBullet,
@@ -1489,6 +1728,7 @@ export class GameEngine {
 
   private updateProjectiles(dt: number): void {
     const p = this.player;
+    const pillars = this.getCurrentMap().pillars;
 
     for (let i = this.projectiles.length - 1; i >= 0; i--) {
       const proj = this.projectiles[i];
@@ -1512,9 +1752,8 @@ export class GameEngine {
       }
 
       if (proj.fromEnemy) {
-        // Broken stone pillars block enemy fire (real tactical cover!)
         let blocked = false;
-        for (const pillar of COURTYARD_PILLARS) {
+        for (const pillar of pillars) {
           const dx = proj.x - pillar.x;
           const dy = proj.y - pillar.y;
           const r = pillar.radius + proj.radius * 0.5;
@@ -1543,8 +1782,24 @@ export class GameEngine {
         const dy = proj.y - e.y;
         if (dx * dx + dy * dy <= rSum * rSum) {
           proj.hitIds.add(e.id);
-          this.damageEnemy(e, proj.damage, false);
-          this.spawnBurst(proj.x, proj.y, proj.color, 3, 95);
+          if (proj.slowOnHit > 0) e.slowTimer = Math.max(e.slowTimer, proj.slowOnHit);
+          if (proj.burnOnHit > 0) e.burnTimer = Math.max(e.burnTimer, proj.burnOnHit);
+          this.damageEnemy(e, proj.damage, false, proj.isCrit);
+
+          if (proj.splashRadius > 0) {
+            this.spawnShockwave(proj.x, proj.y, proj.splashRadius, '#e07a38', 2);
+            const splashDmg = Math.max(6, Math.round(proj.damage * 0.45));
+            for (let k = this.enemies.length - 1; k >= 0; k--) {
+              const other = this.enemies[k];
+              if (other.id === e.id) continue;
+              if (Math.hypot(other.x - proj.x, other.y - proj.y) <= proj.splashRadius + other.radius) {
+                if (proj.burnOnHit > 0) other.burnTimer = Math.max(other.burnTimer, proj.burnOnHit * 0.7);
+                this.damageEnemy(other, splashDmg, false, false, '#f59e58');
+              }
+            }
+          }
+
+          this.spawnBurst(proj.x, proj.y, proj.color, proj.isCrit ? 6 : 3, 110);
 
           if (proj.pierceLeft > 0) {
             proj.pierceLeft -= 1;
@@ -1559,11 +1814,17 @@ export class GameEngine {
     }
   }
 
-  private damageEnemy(enemy: Enemy, amount: number, fromEcho: boolean): boolean {
+  private damageEnemy(
+    enemy: Enemy,
+    amount: number,
+    fromEcho: boolean,
+    isCrit: boolean,
+    customColor?: string
+  ): boolean {
     enemy.hp -= amount;
     enemy.hitFlash = 1;
-    enemy.squashX = fromEcho ? 1.28 : 1.18;
-    enemy.squashY = fromEcho ? 0.76 : 0.84;
+    enemy.squashX = fromEcho || isCrit ? 1.28 : 1.18;
+    enemy.squashY = fromEcho || isCrit ? 0.76 : 0.84;
     const hdx = enemy.x - this.player.x;
     const hdy = enemy.y - this.player.y;
     const hd = Math.hypot(hdx, hdy) || 1;
@@ -1574,9 +1835,9 @@ export class GameEngine {
       this.spawnFloatingText(
         enemy.x + (Math.random() - 0.5) * 18,
         enemy.y - enemy.radius - 6,
-        `${amount}`,
-        fromEcho ? '#8ee0d1' : '#f4ecd8',
-        fromEcho ? 15 : 12
+        isCrit ? `${amount}!` : `${amount}`,
+        customColor ?? (isCrit ? '#f5d47a' : fromEcho ? '#8ee0d1' : '#f4ecd8'),
+        isCrit ? 17 : fromEcho ? 15 : 12
       );
     }
 
@@ -1597,13 +1858,11 @@ export class GameEngine {
     const color = ENEMY_ARCHETYPES[e.kind].color;
     this.kills += 1;
 
-    // Kill combo & score multiplier
     this.combo += 1;
     this.comboTimer = COMBO_TIMEOUT_SECONDS;
     const comboMult = Math.min(2.5, 1 + Math.floor(this.combo / 5) * 0.1);
     this.score += Math.round(e.scoreValue * comboMult);
 
-    // Charge Chrono Overdrive
     const isBoss = e.kind === 'boss' || e.kind === 'miniboss';
     if (this.overdriveTimer <= 0) {
       const gain = isBoss ? 45 : e.kind === 'bruiser' ? 12 : e.kind === 'shooter' ? 9 : 4.5;
@@ -1644,7 +1903,6 @@ export class GameEngine {
       this.hitstopTimer = 0.06;
     }
 
-    // Drop XP orbs
     const orbCount = isBoss ? 8 : 1;
     const perOrb = Math.ceil(e.xpValue / orbCount);
     for (let i = 0; i < orbCount; i++) {
@@ -1662,7 +1920,6 @@ export class GameEngine {
       });
     }
 
-    // Tactical Arena Pickups (Health Vial / Magnet Tome / Soul Cache)
     if (isBoss) {
       this.spawnPickup(e.x + 28, e.y, 'heal');
       this.spawnPickup(e.x - 28, e.y, 'magnet');
@@ -1726,9 +1983,7 @@ export class GameEngine {
           );
           this.spawnShockwave(pk.x, pk.y, 70, '#d96f66', 3);
         } else if (pk.kind === 'magnet') {
-          for (const orb of this.xpOrbs) {
-            orb.magnetized = true;
-          }
+          for (const orb of this.xpOrbs) orb.magnetized = true;
           this.spawnFloatingText(p.x, p.y - 28, 'HÚT TOÀN BỘ XP!', '#f0d08a', 15);
           this.spawnShockwave(p.x, p.y, 260, '#e8b954', 3.5);
         } else {
@@ -1842,7 +2097,8 @@ export class GameEngine {
       (won ? 60 : 0) +
       this.bonusShardsEarned;
     const greedMult = 1 + (this.save.metaLevels.greed ?? 0) * 0.15;
-    return Math.max(5, Math.round(base * greedMult));
+    const mapMult = this.getCurrentMap().shardRewardMult;
+    return Math.max(5, Math.round(base * greedMult * mapMult));
   }
 
   private triggerVictory(): void {
@@ -1850,6 +2106,9 @@ export class GameEngine {
     this.sound.setBgmIntensity(false);
     this.score += 2000;
     this.save.wins += 1;
+    if (!this.save.clearedMaps.includes(this.save.selectedMap)) {
+      this.save.clearedMaps.push(this.save.selectedMap);
+    }
     this.recordStats(true);
     this.sound.playVictory();
     this.emitSnapshot();
@@ -1915,9 +2174,7 @@ export class GameEngine {
       'shard',
     ];
     for (let i = 0; i < count; i++) {
-      if (this.particles.length >= MAX_PARTICLES) {
-        this.particles.shift();
-      }
+      if (this.particles.length >= MAX_PARTICLES) this.particles.shift();
       const a = Math.random() * Math.PI * 2;
       const spd = speed * (0.35 + Math.random() * 0.75);
       const maxLife = 0.28 + Math.random() * 0.34;
@@ -1943,9 +2200,7 @@ export class GameEngine {
     color: string,
     size: number
   ): void {
-    if (this.floatingTexts.length >= MAX_FLOATING_TEXTS) {
-      this.floatingTexts.shift();
-    }
+    if (this.floatingTexts.length >= MAX_FLOATING_TEXTS) this.floatingTexts.shift();
     this.floatingTexts.push({
       x,
       y,
@@ -1960,9 +2215,7 @@ export class GameEngine {
 
   private spawnDust(x: number, y: number, count: number, color: string): void {
     for (let i = 0; i < count; i++) {
-      if (this.particles.length >= MAX_PARTICLES) {
-        this.particles.shift();
-      }
+      if (this.particles.length >= MAX_PARTICLES) this.particles.shift();
       const maxLife = 0.32 + Math.random() * 0.24;
       this.particles.push({
         x: x + (Math.random() - 0.5) * 14,
@@ -1987,10 +2240,9 @@ export class GameEngine {
     color: string,
     kind: AttackFlare['kind']
   ): void {
-    if (this.flares.length >= MAX_FLARES) {
-      this.flares.shift();
-    }
-    const maxLife = kind === 'slash' ? 0.18 : kind === 'stomp' ? 0.28 : 0.12;
+    if (this.flares.length >= MAX_FLARES) this.flares.shift();
+    const maxLife =
+      kind === 'frost' ? 0.45 : kind === 'slash' ? 0.22 : kind === 'stomp' ? 0.28 : 0.12;
     this.flares.push({ x, y, angle, radius, life: maxLife, maxLife, color, kind });
   }
 
@@ -2054,9 +2306,9 @@ export class GameEngine {
       (e) => e.kind === 'boss' || e.kind === 'miniboss'
     );
     if (!boss) return null;
+    const map = this.getCurrentMap();
     return {
-      name:
-        boss.name ?? (boss.kind === 'boss' ? 'CHRONO SOVEREIGN' : 'WARDEN ALPHA'),
+      name: boss.name ?? (boss.kind === 'boss' ? map.bossNames.final : map.bossNames.mini),
       hp: Math.max(0, Math.round(boss.hp)),
       maxHp: boss.maxHp,
       isFinal: boss.kind === 'boss',
@@ -2065,6 +2317,7 @@ export class GameEngine {
 
   private emitSnapshot(): void {
     const p = this.player;
+    const hero = HERO_CLASS_MAP[p.classId];
     const rechargeProgress =
       p.dashCharges >= p.dashMaxCharges
         ? 1
@@ -2086,6 +2339,13 @@ export class GameEngine {
       dashCharges: p.dashCharges,
       dashMaxCharges: p.dashMaxCharges,
       dashRechargeProgress: rechargeProgress,
+      skillName: hero.skill.name,
+      skillIcon: hero.skill.icon,
+      skillReadyProgress:
+        p.skillMaxCooldown > 0
+          ? Math.max(0, Math.min(1, 1 - p.skillTimer / p.skillMaxCooldown))
+          : 1,
+      skillCooldownLeft: Math.max(0, p.skillTimer),
       combo: this.combo,
       comboProgress:
         this.combo > 0 ? Math.max(0, this.comboTimer / COMBO_TIMEOUT_SECONDS) : 0,
@@ -2099,6 +2359,9 @@ export class GameEngine {
       boss: this.getActiveBoss(),
       banner: this.banner ? { ...this.banner } : null,
       selectedClass: this.save.selectedClass,
+      unlockedClasses: [...this.save.unlockedClasses],
+      selectedMap: this.save.selectedMap,
+      clearedMaps: [...this.save.clearedMaps],
       soulShards: this.save.soulShards,
       lastRunShards: this.lastRunShards,
       metaLevels: { ...this.save.metaLevels },
@@ -2137,6 +2400,7 @@ export class GameEngine {
       shakeY,
       lowHpPulse,
       overdriveActive: this.overdriveTimer > 0,
+      map: this.getCurrentMap(),
       player: this.player,
       echos: this.echos,
       shockwaves: this.shockwaves,

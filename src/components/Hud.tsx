@@ -7,6 +7,7 @@ interface HudProps {
   onToggleMute: () => void;
   onToggleBgm: () => void;
   onToggleAimMode: () => void;
+  onTriggerSkill: () => void;
   onActivateOverdrive: () => void;
 }
 
@@ -16,6 +17,7 @@ export function Hud({
   onToggleMute,
   onToggleBgm,
   onToggleAimMode,
+  onTriggerSkill,
   onActivateOverdrive,
 }: HudProps) {
   const hpPct = Math.max(0, Math.min(100, (snapshot.hp / snapshot.maxHp) * 100));
@@ -25,6 +27,7 @@ export function Hud({
   );
   const lowHp = hpPct < 30;
   const comboMult = Math.min(2.5, 1 + Math.floor(snapshot.combo / 5) * 0.1);
+  const skillReady = snapshot.skillCooldownLeft <= 0.05;
   const odReady = !snapshot.overdriveActive && snapshot.overdriveCharge >= 100;
   const odPct = snapshot.overdriveActive
     ? (snapshot.overdriveTimer / Math.max(0.1, snapshot.overdriveDuration)) * 100
@@ -32,10 +35,10 @@ export function Hud({
 
   return (
     <div className="hud">
-      {/* Top Left: Vitals */}
-      <div className="hud-panel hud-vitals">
+      {/* Top Left: Open floating Vitals */}
+      <div className="hud-float hud-vitals-open">
         <div className="bar-label-row">
-          <span className="level-pill">LV {snapshot.level}</span>
+          <span className="level-tag mono">LV {snapshot.level}</span>
           <span className={`hp-text ${lowHp ? 'hp-text--danger' : ''}`}>
             {snapshot.hp} / {snapshot.maxHp}
           </span>
@@ -51,9 +54,9 @@ export function Hud({
         </div>
       </div>
 
-      {/* Top Center: Timer + Boss bar */}
+      {/* Top Center: Open Timer + Boss bar */}
       <div className="hud-center">
-        <div className="hud-timer-box">
+        <div className="hud-timer-open">
           <span className="wave-chip">
             {snapshot.endless ? 'ENDLESS' : `WAVE ${snapshot.wave}`}
           </span>
@@ -69,9 +72,7 @@ export function Hud({
         </div>
 
         {snapshot.boss && (
-          <div
-            className={`boss-bar-wrap ${snapshot.boss.isFinal ? 'boss-bar-wrap--final' : ''}`}
-          >
+          <div className="boss-bar-open">
             <div className="boss-bar-header">
               <span>{snapshot.boss.name}</span>
               <span className="mono">
@@ -94,9 +95,9 @@ export function Hud({
         )}
       </div>
 
-      {/* Top Right: Score, Combo & Quick Controls */}
+      {/* Top Right: Floating Score, Combo & Quick Controls */}
       <div className="hud-right">
-        <div className="hud-panel hud-stats">
+        <div className="hud-stats-open">
           <div className="stat-item">
             <span className="stat-label">ĐIỂM</span>
             <strong className="stat-value mono">
@@ -110,7 +111,7 @@ export function Hud({
         </div>
 
         {snapshot.combo >= 3 && (
-          <div className="combo-badge">
+          <div className="combo-open">
             <div className="combo-top">
               <span className="combo-count mono">{snapshot.combo}×</span>
               <span className="combo-mult mono">×{comboMult.toFixed(1)}</span>
@@ -125,43 +126,24 @@ export function Hud({
         )}
 
         <div className="hud-icon-row">
-          <button
-            className="icon-btn"
-            onClick={onToggleAimMode}
-            title="Chuyển chế độ ngắm"
-          >
+          <button className="hud-mini-btn" onClick={onToggleAimMode}>
             {snapshot.aimMode === 'auto' ? 'AIM:A' : 'AIM:M'}
           </button>
-          <button
-            className="icon-btn"
-            onClick={onToggleBgm}
-            title={snapshot.bgmMuted ? 'Bật nhạc nền' : 'Tắt nhạc nền'}
-          >
+          <button className="hud-mini-btn" onClick={onToggleBgm}>
             {snapshot.bgmMuted ? 'BGM:✕' : 'BGM'}
           </button>
-          <button
-            className="icon-btn"
-            onClick={onToggleMute}
-            title={snapshot.muted ? 'Bật SFX' : 'Tắt SFX'}
-          >
+          <button className="hud-mini-btn" onClick={onToggleMute}>
             {snapshot.muted ? 'SFX:✕' : 'SFX'}
           </button>
-          <button
-            className="icon-btn"
-            onClick={onTogglePause}
-            title="Tạm dừng (P)"
-          >
+          <button className="hud-mini-btn" onClick={onTogglePause}>
             II
           </button>
         </div>
       </div>
 
-      {/* Floating Wave / Boss Banner */}
+      {/* Floating Wave / Boss Banner (open hairline, no box) */}
       {snapshot.banner && (
-        <div
-          className="banner-alert"
-          style={{ borderColor: snapshot.banner.color }}
-        >
+        <div className="banner-open">
           <div className="banner-title" style={{ color: snapshot.banner.color }}>
             {snapshot.banner.text}
           </div>
@@ -169,11 +151,11 @@ export function Hud({
         </div>
       )}
 
-      {/* Bottom Center: Echo Dash & Chrono Overdrive */}
-      <div className="hud-bottom-dock">
-        <div className="hud-dash">
-          <span className="dash-label">
-            ECHO DASH <kbd>SPACE</kbd>
+      {/* Bottom Open Action Bar: Echo Dash + Active Skill [F] + Overdrive [E] */}
+      <div className="hud-action-dock">
+        <div className="action-slot">
+          <span className="action-label">
+            ECHO <kbd>SPACE</kbd>
           </span>
           <div className="dash-pips">
             {Array.from({ length: snapshot.dashMaxCharges }).map((_, idx) => {
@@ -197,17 +179,33 @@ export function Hud({
         </div>
 
         <button
-          className={`hud-overdrive ${
+          className={`action-slot action-slot--btn ${skillReady ? 'action-slot--skill-ready' : ''}`}
+          onClick={onTriggerSkill}
+        >
+          <span className="action-label action-label--skill">
+            {snapshot.skillIcon}{' '}
+            {skillReady ? snapshot.skillName : `${snapshot.skillCooldownLeft.toFixed(1)}s`}{' '}
+            <kbd>F</kbd>
+          </span>
+          <div className="od-bar">
+            <div
+              className="od-bar-fill od-bar-fill--skill"
+              style={{ width: `${snapshot.skillReadyProgress * 100}%` }}
+            />
+          </div>
+        </button>
+
+        <button
+          className={`action-slot action-slot--btn ${
             snapshot.overdriveActive
-              ? 'hud-overdrive--active'
+              ? 'action-slot--od-active'
               : odReady
-                ? 'hud-overdrive--ready'
+                ? 'action-slot--od-ready'
                 : ''
           }`}
           onClick={onActivateOverdrive}
-          title="Kích hoạt Chrono Overdrive (E)"
         >
-          <span className="od-label">
+          <span className="action-label action-label--od">
             {snapshot.overdriveActive ? 'OVERDRIVE!' : 'OVERDRIVE'} <kbd>E</kbd>
           </span>
           <div className="od-bar">

@@ -24,44 +24,47 @@ export function PauseModal({
   onToggleDamageNumbers,
 }: PauseModalProps) {
   return (
-    <div className="overlay overlay--dim">
-      <div className="dialog-card">
-        <div className="dialog-eyebrow">TẠM DỪNG</div>
-        <h2 className="dialog-title">Nghỉ tay chút nhé</h2>
+    <div className="overlay overlay--open-scrim">
+      <div className="pause-open">
+        <div className="end-eyebrow">TẠM DỪNG</div>
+        <h2 className="end-title">Nghỉ tay chút nhé</h2>
 
-        <div className="dialog-actions">
-          <button className="btn btn--primary btn--full" onClick={onResume}>
+        <div className="pause-settings-list">
+          <button className="pause-setting-row" onClick={onToggleAimMode}>
+            <span>Chế độ ngắm</span>
+            <strong>{snapshot.aimMode === 'auto' ? 'Tự động' : 'Theo chuột'}</strong>
+          </button>
+          <button className="pause-setting-row" onClick={onToggleMute}>
+            <span>Hiệu ứng âm thanh (SFX)</span>
+            <strong>{snapshot.muted ? 'Tắt' : 'Bật'}</strong>
+          </button>
+          <button className="pause-setting-row" onClick={onToggleBgm}>
+            <span>Nhạc nền (BGM)</span>
+            <strong>{snapshot.bgmMuted ? 'Tắt' : 'Bật'}</strong>
+          </button>
+          <button className="pause-setting-row" onClick={onToggleShake}>
+            <span>Rung màn hình</span>
+            <strong>{snapshot.screenShake ? 'Bật' : 'Tắt'}</strong>
+          </button>
+          <button className="pause-setting-row" onClick={onToggleDamageNumbers}>
+            <span>Số sát thương</span>
+            <strong>{snapshot.showDamageNumbers ? 'Hiện' : 'Ẩn'}</strong>
+          </button>
+        </div>
+
+        <div className="end-actions-row">
+          <button className="open-cta open-cta--primary" onClick={onResume}>
             <span>TIẾP TỤC</span>
             <kbd>P / Esc</kbd>
           </button>
+        </div>
 
-          <div className="menu-secondary-row">
-            <button className="btn btn--ghost" onClick={onToggleAimMode}>
-              Ngắm: <strong>{snapshot.aimMode === 'auto' ? 'Tự động' : 'Chuột'}</strong>
-            </button>
-            <button className="btn btn--ghost" onClick={onToggleMute}>
-              SFX: <strong>{snapshot.muted ? 'Tắt' : 'Bật'}</strong>
-            </button>
-          </div>
-
-          <div className="menu-secondary-row">
-            <button className="btn btn--ghost" onClick={onToggleBgm}>
-              Nhạc nền: <strong>{snapshot.bgmMuted ? 'Tắt' : 'Bật'}</strong>
-            </button>
-            <button className="btn btn--ghost" onClick={onToggleShake}>
-              Rung màn: <strong>{snapshot.screenShake ? 'Bật' : 'Tắt'}</strong>
-            </button>
-          </div>
-
-          <button className="btn btn--ghost btn--full" onClick={onToggleDamageNumbers}>
-            Số sát thương:{' '}
-            <strong>{snapshot.showDamageNumbers ? 'Hiện' : 'Ẩn'}</strong>
+        <div className="end-links-row">
+          <button className="text-toggle" onClick={onRestart}>
+            ↻ Chơi lại từ đầu
           </button>
-
-          <button className="btn btn--secondary btn--full" onClick={onRestart}>
-            Chơi lại từ đầu
-          </button>
-          <button className="btn btn--subtle btn--full" onClick={onMenu}>
+          <span className="toggle-dot">·</span>
+          <button className="text-toggle" onClick={onMenu}>
             Về màn hình chính
           </button>
         </div>

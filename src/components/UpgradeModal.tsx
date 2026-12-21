@@ -12,6 +12,7 @@ const RARITY_LABEL: Record<string, string> = {
   common: 'CƠ BẢN',
   rare: 'HIẾM',
   epic: 'SỬ THI',
+  evolution: 'TIẾN HÓA',
 };
 
 export function UpgradeModal({
@@ -22,12 +23,12 @@ export function UpgradeModal({
   onReroll,
 }: UpgradeModalProps) {
   return (
-    <div className="overlay overlay--dim">
+    <div className="overlay overlay--open-scrim">
       <div className="upgrade-modal">
         <div className="upgrade-header">
           <span className="upgrade-eyebrow">LEVEL {level}</span>
           <h2>Chọn 1 nâng cấp</h2>
-          <p>Nhấn chuột hoặc phím 1 / 2 / 3 để tiếp tục</p>
+          <p>Nhấn chuột hoặc phím 1 / 2 / 3 · cộng hưởng đủ cấp để mở thẻ Tiến Hóa</p>
         </div>
 
         <div className="upgrade-grid">
@@ -50,10 +51,7 @@ export function UpgradeModal({
               </div>
 
               <h3 className="upgrade-title">{choice.title}</h3>
-              <div
-                className="upgrade-stat"
-                style={{ color: choice.accent, borderColor: `${choice.accent}44` }}
-              >
+              <div className="upgrade-stat-open" style={{ color: choice.accent }}>
                 {choice.statLabel}
               </div>
               <p className="upgrade-desc">{choice.description}</p>
@@ -81,7 +79,7 @@ export function UpgradeModal({
 
         <div className="upgrade-actions">
           <button
-            className="btn btn--ghost"
+            className="text-toggle text-toggle--pill"
             disabled={rerollsLeft <= 0}
             onClick={onReroll}
           >

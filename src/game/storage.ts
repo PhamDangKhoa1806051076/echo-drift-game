@@ -1,7 +1,23 @@
 import { createInitialMetaLevels } from './meta';
-import type { HeroClassId, MetaUpgradeId, SaveData } from './types';
+import type {
+  DungeonMapId,
+  HeroClassId,
+  MetaUpgradeId,
+  SaveData,
+} from './types';
 
 const STORAGE_KEY = 'echo-drift-save-v1';
+
+const STARTER_CLASSES: HeroClassId[] = ['ranger', 'duelist', 'warden', 'pyro'];
+const ALL_CLASSES: HeroClassId[] = [
+  'ranger',
+  'duelist',
+  'warden',
+  'pyro',
+  'frost',
+  'void',
+];
+const ALL_MAPS: DungeonMapId[] = ['ruins', 'crypt', 'forge'];
 
 const DEFAULT_SAVE: SaveData = {
   highScore: 0,
@@ -14,13 +30,25 @@ const DEFAULT_SAVE: SaveData = {
   screenShake: true,
   showDamageNumbers: true,
   selectedClass: 'ranger',
+  unlockedClasses: [...STARTER_CLASSES],
+  selectedMap: 'ruins',
+  clearedMaps: [],
   soulShards: 0,
   metaLevels: createInitialMetaLevels(),
 };
 
 function sanitizeClass(val: unknown): HeroClassId {
-  if (val === 'duelist' || val === 'warden') return val;
+  if (typeof val === 'string' && ALL_CLASSES.includes(val as HeroClassId)) {
+    return val as HeroClassId;
+  }
   return 'ranger';
+}
+
+function sanitizeMap(val: unknown): DungeonMapId {
+  if (typeof val === 'string' && ALL_MAPS.includes(val as DungeonMapId)) {
+    return val as DungeonMapId;
+  }
+  return 'ruins';
 }
 
 function sanitizeMeta(raw: unknown): Record<MetaUpgradeId, number> {
@@ -42,10 +70,30 @@ export function loadSave(): SaveData {
     if (!raw) {
       return {
         ...DEFAULT_SAVE,
+        unlockedClasses: [...STARTER_CLASSES],
+        clearedMaps: [],
         metaLevels: createInitialMetaLevels(),
       };
     }
     const parsed = JSON.parse(raw) as Partial<SaveData>;
+    const unlockedSet = new Set<HeroClassId>(STARTER_CLASSES);
+    if (Array.isArray(parsed.unlockedClasses)) {
+      for (const c of parsed.unlockedClasses) {
+        if (typeof c === 'string' && ALL_CLASSES.includes(c as HeroClassId)) {
+          unlockedSet.add(c as HeroClassId);
+        }
+      }
+    }
+    const clearedSet = new Set<DungeonMapId>();
+    if (Array.isArray(parsed.clearedMaps)) {
+      for (const m of parsed.clearedMaps) {
+        if (typeof m === 'string' && ALL_MAPS.includes(m as DungeonMapId)) {
+          clearedSet.add(m as DungeonMapId);
+        }
+      }
+    }
+
+    const selectedClass = sanitizeClass(parsed.selectedClass);
     return {
       highScore:
         typeof parsed.highScore === 'number' && Number.isFinite(parsed.highScore)
@@ -68,7 +116,10 @@ export function loadSave(): SaveData {
       aimMode: parsed.aimMode === 'mouse' ? 'mouse' : 'auto',
       screenShake: parsed.screenShake !== false,
       showDamageNumbers: parsed.showDamageNumbers !== false,
-      selectedClass: sanitizeClass(parsed.selectedClass),
+      selectedClass: unlockedSet.has(selectedClass) ? selectedClass : 'ranger',
+      unlockedClasses: [...unlockedSet],
+      selectedMap: sanitizeMap(parsed.selectedMap),
+      clearedMaps: [...clearedSet],
       soulShards:
         typeof parsed.soulShards === 'number' && Number.isFinite(parsed.soulShards)
           ? Math.max(0, Math.floor(parsed.soulShards))
@@ -78,6 +129,8 @@ export function loadSave(): SaveData {
   } catch {
     return {
       ...DEFAULT_SAVE,
+      unlockedClasses: [...STARTER_CLASSES],
+      clearedMaps: [],
       metaLevels: createInitialMetaLevels(),
     };
   }

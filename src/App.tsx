@@ -1,11 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
 import { EndScreen } from './components/EndScreen';
+import { HeroSelectScreen } from './components/HeroSelectScreen';
 import { Hud } from './components/Hud';
+import { MapSelectScreen } from './components/MapSelectScreen';
 import { PauseModal } from './components/PauseModal';
+import { ShrineScreen } from './components/ShrineScreen';
 import { StartScreen } from './components/StartScreen';
 import { UpgradeModal } from './components/UpgradeModal';
 import { GameEngine } from './game/engine';
 import type {
+  DungeonMapId,
   GameSnapshot,
   HeroClassId,
   MetaUpgradeId,
@@ -37,6 +41,9 @@ export function App() {
   const handleStart = () => engineRef.current?.startNewRun();
   const handleContinueEndless = () => engineRef.current?.continueEndless();
   const handleMenu = () => engineRef.current?.returnToMenu();
+  const handleOpenHeroes = () => engineRef.current?.setPhase('heroes');
+  const handleOpenMaps = () => engineRef.current?.setPhase('maps');
+  const handleOpenShrine = () => engineRef.current?.setPhase('shrine');
   const handlePauseToggle = () => {
     const engine = engineRef.current;
     if (!engine || !snapshot) return;
@@ -50,12 +57,17 @@ export function App() {
     engineRef.current?.toggleDamageNumbers();
   const handleSelectClass = (id: HeroClassId) =>
     engineRef.current?.selectHeroClass(id);
+  const handleUnlockClass = (id: HeroClassId) =>
+    engineRef.current?.unlockHeroClass(id);
+  const handleSelectMap = (id: DungeonMapId) =>
+    engineRef.current?.selectMap(id);
   const handleBuyMeta = (id: MetaUpgradeId) =>
     engineRef.current?.buyMetaUpgrade(id);
   const handleResetMeta = () => engineRef.current?.resetMetaUpgrades();
   const handleSelectUpgrade = (id: UpgradeId) =>
     engineRef.current?.selectUpgrade(id);
   const handleReroll = () => engineRef.current?.rerollUpgrades();
+  const handleTriggerSkill = () => engineRef.current?.triggerSignatureSkill();
   const handleActivateOverdrive = () =>
     engineRef.current?.activateOverdrive();
 
@@ -74,12 +86,41 @@ export function App() {
         <StartScreen
           snapshot={snapshot}
           onStart={handleStart}
-          onSelectClass={handleSelectClass}
-          onBuyMeta={handleBuyMeta}
-          onResetMeta={handleResetMeta}
+          onOpenHeroes={handleOpenHeroes}
+          onOpenMaps={handleOpenMaps}
+          onOpenShrine={handleOpenShrine}
           onToggleMute={handleToggleMute}
           onToggleBgm={handleToggleBgm}
           onToggleAimMode={handleToggleAimMode}
+        />
+      )}
+
+      {snapshot?.phase === 'heroes' && (
+        <HeroSelectScreen
+          snapshot={snapshot}
+          onSelectHero={handleSelectClass}
+          onUnlockHero={handleUnlockClass}
+          onBack={handleMenu}
+          onContinueToMaps={handleOpenMaps}
+        />
+      )}
+
+      {snapshot?.phase === 'maps' && (
+        <MapSelectScreen
+          snapshot={snapshot}
+          onSelectMap={handleSelectMap}
+          onStart={handleStart}
+          onBack={handleOpenHeroes}
+        />
+      )}
+
+      {snapshot?.phase === 'shrine' && (
+        <ShrineScreen
+          snapshot={snapshot}
+          onBuyMeta={handleBuyMeta}
+          onResetMeta={handleResetMeta}
+          onStart={handleStart}
+          onBack={handleMenu}
         />
       )}
 
@@ -93,6 +134,7 @@ export function App() {
             onToggleMute={handleToggleMute}
             onToggleBgm={handleToggleBgm}
             onToggleAimMode={handleToggleAimMode}
+            onTriggerSkill={handleTriggerSkill}
             onActivateOverdrive={handleActivateOverdrive}
           />
         )}
@@ -128,6 +170,7 @@ export function App() {
             onRestart={handleStart}
             onContinueEndless={handleContinueEndless}
             onMenu={handleMenu}
+            onOpenShrine={handleOpenShrine}
           />
         )}
     </div>
