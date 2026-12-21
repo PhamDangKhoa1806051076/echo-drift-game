@@ -7,7 +7,7 @@ import {
   ENEMY_ARCHETYPES,
 } from './constants';
 import type { RenderState } from './engine';
-import type { EchoClone, Enemy } from './types';
+import type { AttackFlare, Corpse, EchoClone, Enemy } from './types';
 
 interface RuinProp {
   x: number;
@@ -116,13 +116,25 @@ export class GameRenderer {
       this.drawEchoGroundRing(ctx, echo);
     }
 
-    // Y-sorted 2.5D entities (pillars, player, echoes, enemies) for crisp depth!
+    // Ground stomp rings beneath heavy feet
+    for (const fl of state.flares) {
+      if (fl.kind === 'stomp') this.drawFlare(ctx, fl);
+    }
+
+    // Y-sorted 2.5D entities (pillars, corpses, player, echoes, enemies) for crisp depth!
     const drawables: Array<{ y: number; draw: () => void }> = [];
 
     for (const prop of this.props) {
       drawables.push({
         y: prop.y,
         draw: () => this.drawPillar(ctx, prop),
+      });
+    }
+
+    for (const c of state.corpses) {
+      drawables.push({
+        y: c.y + c.radius * 0.4,
+        draw: () => this.drawCorpse(ctx, c),
       });
     }
 
@@ -149,6 +161,9 @@ export class GameRenderer {
     for (const d of drawables) d.draw();
 
     this.drawProjectiles(ctx, state);
+    for (const fl of state.flares) {
+      if (fl.kind !== 'stomp') this.drawFlare(ctx, fl);
+    }
     this.drawParticles(ctx, state);
     this.drawAmbientMotes(ctx);
     this.drawFloatingTexts(ctx, state);
@@ -451,11 +466,17 @@ export class GameRenderer {
       ? (entry.img.naturalWidth / Math.max(1, entry.img.naturalHeight)) * h
       : 54;
     const facing = Math.cos(echo.angle) < -0.15 ? -1 : 1;
-    const pulse = 1 + Math.sin(progress * Math.PI * 6) * 0.05;
+    // Materialize pop-in on spawn + escalating tremble before detonation
+    const spawnPop = echo.spawnAge < 0.18
+      ? 0.45 + 0.65 * Math.sin((echo.spawnAge / 0.18) * (Math.PI / 2))
+      : 1;
+    const tremble = echo.timer < 0.4 ? Math.sin(this.animTime * 48) * (0.4 - echo.timer) * 8 : 0;
+    const castBoost = 1 + echo.castFlash * 0.16;
+    const pulse = spawnPop * castBoost * (1 + Math.sin(progress * Math.PI * 6) * 0.045);
 
     ctx.save();
-    ctx.translate(echo.x, echo.y + 8);
-    ctx.globalAlpha = 0.72 + Math.sin(progress * Math.PI * 10) * 0.16;
+    ctx.translate(echo.x + tremble, echo.y + 8 - Math.sin(progress * Math.PI * 5) * 3);
+    ctx.globalAlpha = Math.min(1, (0.68 + Math.sin(progress * Math.PI * 10) * 0.18 + echo.castFlash * 0.25) * spawnPop);
     ctx.scale(facing * pulse, pulse);
     if (entry.loaded) {
       ctx.drawImage(entry.img, -w / 2, -h + 6, w, h);
@@ -465,10 +486,15 @@ export class GameRenderer {
 
   private drawPlayer(ctx: CanvasRenderingContext2D, state: RenderState): void {
     const p = state.player;
-    const moving = Math.hypot(p.vx, p.vy) > 15;
-    const bob = moving ? Math.abs(Math.sin(this.animTime * 12)) * 4.5 : Math.sin(this.animTime * 3.4) * 2;
-    const tilt = moving ? Math.sin(this.animTime * 12) * 0.055 : 0;
-    const facing = Math.cos(p.angle) < -0.12 ? -1 : 1;
+    const speed = Math.hypot(p.vx, p.vy);
+    const moving = speed > 15;
+    const runPhase = this.animTime * 13;
+    const bob = moving ? Math.abs(Math.sin(runPhase)) * 5.2 : Math.sin(this.animTime * 3.2) * 2.2;
+    const idleBreathe = moving ? 1 : 1 + Math.sin(this.animTime * 3.2) * 0.025;
+    const velLean = Math.max(-0.14, Math.min(0.14, p.vx * 0.00042));
+    const walkTilt = moving ? Math.sin(runPhase) * 0.055 : Math.sin(this.animTime * 2.1) * 0.015;
+    const castTilt = p.castTimer * (p.facingScale >= 0 ? 0.06 : -0.06);
+    const facingX = Math.abs(p.facingScale) < 0.18 ? (p.facingScale >= 0 ? 0.18 : -0.18) : p.facingScale;
 
     const entry = this.assets.player;
     const h = 72;
@@ -482,21 +508,35 @@ export class GameRenderer {
       const tFacing = Math.cos(t.angle) < -0.12 ? -1 : 1;
       ctx.save();
       ctx.translate(t.x, t.y + 8);
-      ctx.scale(tFacing, 1);
-      ctx.globalAlpha = a * 0.42;
+      ctx.scale(tFacing * (1 + (1 - a) * 0.08), 1);
+      ctx.globalAlpha = a * 0.44;
       if (this.assets.playerEcho.loaded) {
         ctx.drawImage(this.assets.playerEcho.img, -w / 2, -h + 6, w, h);
       }
       ctx.restore();
     }
 
-    // Contact shadow on cobblestones
+    // Contact shadow shrinks subtly during hops
+    const shadowScale = Math.max(0.75, 1 - bob * 0.032);
     ctx.save();
     ctx.fillStyle = 'rgba(5, 7, 10, 0.48)';
     ctx.beginPath();
-    ctx.ellipse(p.x, p.y + 10, 20, 9, 0, 0, Math.PI * 2);
+    ctx.ellipse(p.x, p.y + 10, 20 * shadowScale, 9 * shadowScale, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
+
+    // Golden-jade level-up halo
+    if (p.levelUpGlow > 0.02) {
+      ctx.save();
+      ctx.translate(p.x, p.y + 8);
+      ctx.scale(1, 0.52);
+      ctx.strokeStyle = `rgba(240, 208, 138, ${(p.levelUpGlow * 0.85).toFixed(3)})`;
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.arc(0, 0, 32 + (1 - p.levelUpGlow) * 34, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
 
     // Subtle brass dash-ready ring beneath feet
     if (state.phase === 'playing') {
@@ -518,16 +558,24 @@ export class GameRenderer {
       ctx.restore();
     }
 
-    // Draw upright humanoid Chrono Ranger sprite
+    // Draw upright humanoid Chrono Ranger sprite with squash/stretch & velocity lean
     ctx.save();
     ctx.translate(p.x, p.y + 10 - bob);
     if (p.invulnTimer > 0 && p.dashTimer <= 0 && Math.floor(state.time * 18) % 2 === 0) {
       ctx.globalAlpha = 0.55;
     }
-    ctx.rotate(tilt);
-    ctx.scale(facing, 1);
+    ctx.rotate(velLean + walkTilt + castTilt);
+    ctx.scale(facingX * p.squashX, idleBreathe * p.squashY);
 
     this.drawSpriteWithFlash(ctx, entry, -w / 2, -h + 8, w, h, p.hitFlash);
+
+    // Subtle lantern pulse halo on weapon side while casting
+    if (p.castTimer > 0.08) {
+      ctx.fillStyle = `rgba(143, 230, 212, ${(p.castTimer * 0.42).toFixed(3)})`;
+      ctx.beginPath();
+      ctx.arc(-w * 0.24, -h * 0.56, 12 + p.castTimer * 10, 0, Math.PI * 2);
+      ctx.fill();
+    }
     ctx.restore();
   }
 
@@ -536,7 +584,6 @@ export class GameRenderer {
     const isBoss = e.kind === 'boss';
     const isMini = e.kind === 'miniboss';
 
-    // Tuned display heights for clear silhouette hierarchy
     const baseHeightMap: Record<Enemy['kind'], number> = {
       swarm: 48,
       chaser: 68,
@@ -550,23 +597,48 @@ export class GameRenderer {
       ? (entry.img.naturalWidth / Math.max(1, entry.img.naturalHeight)) * h
       : h * 0.85;
 
-    // Distinct motion feel per creature archetype
+    // Smooth spawn emerge
+    const spawnT = Math.min(1, e.spawnAge / 0.26);
+    const spawnScale = 0.55 + 0.45 * Math.sin(spawnT * (Math.PI / 2));
+
+    // Distinct living motion per creature archetype
     let bob = 0;
-    let tilt = 0;
+    let tilt = Math.max(-0.14, Math.min(0.14, e.vx * 0.00045));
+    let flapX = 1;
+    let flapY = 1;
     const speedFactor = Math.min(1, Math.hypot(e.vx, e.vy) / 80);
+
     if (e.kind === 'swarm') {
-      bob = 8 + Math.sin(this.animTime * 11 + e.id) * 4;
+      const wing = Math.sin(this.animTime * 15 + e.id * 1.3);
+      bob = 10 + wing * 6.5;
+      flapX = 1 + wing * 0.09;
+      flapY = 1 - wing * 0.08;
+      tilt += Math.cos(this.animTime * 7 + e.id) * 0.1;
     } else if (e.kind === 'boss') {
-      bob = 10 + Math.sin(this.animTime * 2.8 + e.id) * 6;
+      bob = 12 + Math.sin(this.animTime * 2.8 + e.id) * 7.5;
+      tilt += Math.sin(this.animTime * 2.1 + e.id) * 0.035;
+    } else if (e.kind === 'shooter') {
+      bob = 4 + Math.sin(this.animTime * 4.2 + e.id) * 3.5;
+      tilt += Math.sin(this.animTime * 2.6 + e.id) * 0.04;
+      if (e.castTimer > 0.1) {
+        tilt += (e.facingScale >= 0 ? -0.1 : 0.1) * e.castTimer;
+      }
     } else if (e.kind === 'bruiser' || isMini) {
-      bob = Math.abs(Math.sin(this.animTime * 5.2 + e.id)) * 3.5 * speedFactor;
-      tilt = Math.sin(this.animTime * 5.2 + e.id) * 0.04 * speedFactor;
+      const stride = Math.sin(this.animTime * 5.2 + e.id);
+      bob = Math.abs(stride) * 4.5 * speedFactor;
+      tilt += stride * 0.055 * speedFactor;
     } else {
-      bob = Math.abs(Math.sin(this.animTime * 9 + e.id)) * 4 * speedFactor;
-      tilt = Math.sin(this.animTime * 9 + e.id) * 0.05 * speedFactor;
+      const stride = Math.sin(this.animTime * 10.5 + e.id);
+      bob = Math.abs(stride) * 5.2 * speedFactor;
+      tilt += stride * 0.075 * speedFactor;
     }
 
-    const facing = Math.cos(e.angle) < -0.1 ? -1 : 1;
+    // Brief directional knock-tilt when struck
+    if (e.hitFlash > 0.1) {
+      tilt += e.hitDirX * e.hitFlash * 0.14;
+    }
+
+    const facingX = Math.abs(e.facingScale) < 0.18 ? (e.facingScale >= 0 ? 0.18 : -0.18) : e.facingScale;
 
     // Telegraph warning before attack
     if (e.telegraphTimer > 0) {
@@ -574,7 +646,7 @@ export class GameRenderer {
       ctx.translate(e.x, e.y + 6);
       if (isBoss || isMini) {
         if (e.phase % 2 === 1) {
-          ctx.strokeStyle = 'rgba(217, 83, 79, 0.78)';
+          ctx.strokeStyle = 'rgba(217, 83, 79, 0.82)';
           ctx.lineWidth = 4;
           ctx.setLineDash([12, 8]);
           ctx.beginPath();
@@ -582,31 +654,32 @@ export class GameRenderer {
           ctx.lineTo(e.dashDirX * 260, e.dashDirY * 260);
           ctx.stroke();
         } else {
-          ctx.strokeStyle = 'rgba(232, 185, 84, 0.85)';
+          ctx.strokeStyle = 'rgba(232, 185, 84, 0.88)';
           ctx.lineWidth = 3;
           ctx.beginPath();
           ctx.arc(0, 0, e.radius + 20 + Math.sin(e.telegraphTimer * 24) * 5, 0, Math.PI * 2);
           ctx.stroke();
         }
       } else {
-        ctx.strokeStyle = 'rgba(224, 122, 56, 0.8)';
+        ctx.strokeStyle = 'rgba(224, 122, 56, 0.85)';
         ctx.lineWidth = 2;
         ctx.beginPath();
-        ctx.arc(0, 0, e.radius + 8, 0, Math.PI * 2);
+        ctx.arc(0, 0, e.radius + 8 + Math.sin(this.animTime * 28) * 2.5, 0, Math.PI * 2);
         ctx.stroke();
       }
       ctx.restore();
     }
 
-    // Contact shadow
+    // Contact shadow shrinks as flying creatures rise higher
+    const shadowScale = Math.max(0.55, 1 - bob * 0.025) * spawnScale;
     ctx.save();
-    ctx.fillStyle = isBoss || isMini ? 'rgba(5, 6, 9, 0.54)' : 'rgba(5, 7, 10, 0.42)';
+    ctx.fillStyle = isBoss || isMini ? 'rgba(5, 6, 9, 0.56)' : 'rgba(5, 7, 10, 0.42)';
     ctx.beginPath();
     ctx.ellipse(
       e.x,
       e.y + e.radius * 0.35 + 4,
-      Math.max(14, e.radius * 0.92),
-      Math.max(6, e.radius * 0.4),
+      Math.max(12, e.radius * 0.92 * shadowScale),
+      Math.max(5, e.radius * 0.4 * shadowScale),
       0,
       0,
       Math.PI * 2
@@ -614,29 +687,36 @@ export class GameRenderer {
     ctx.fill();
     ctx.restore();
 
-    // Boss subtle antique-gold ground aura ring
+    // Boss antique-gold ground aura ring
     if (isBoss || isMini) {
       ctx.save();
       ctx.translate(e.x, e.y + 8);
       ctx.scale(1, 0.52);
       ctx.strokeStyle = isBoss
-        ? 'rgba(201, 68, 68, 0.55)'
-        : 'rgba(217, 146, 66, 0.52)';
+        ? 'rgba(201, 68, 68, 0.58)'
+        : 'rgba(217, 146, 66, 0.55)';
       ctx.lineWidth = 3.5;
       ctx.beginPath();
-      ctx.arc(0, 0, e.radius * 1.15, 0, Math.PI * 2);
+      ctx.arc(0, 0, e.radius * (1.14 + Math.sin(this.animTime * 3.5) * 0.04), 0, Math.PI * 2);
       ctx.stroke();
       ctx.restore();
     }
 
-    // Draw upright creature sprite (flip horizontally based on target direction)
+    // Draw upright creature sprite with squash/stretch, flip, & smooth spawn
     ctx.save();
+    ctx.globalAlpha = spawnT;
     ctx.translate(e.x, e.y + e.radius * 0.42 - bob);
     ctx.rotate(tilt);
-    // Note: Skeleton & Bat-Imp & Golem face slightly right by default; Shooter faces slightly left-ish? Actually let's check:
-    // Skeleton/Bat/Golem/Miniboss/Boss face RIGHT, Shooter/Player face slightly right too (lantern on left, facing viewer-right)!
-    ctx.scale(facing, 1);
+    ctx.scale(facingX * e.squashX * flapX * spawnScale, e.squashY * flapY * spawnScale);
     this.drawSpriteWithFlash(ctx, entry, -w / 2, -h + 8, w, h, e.hitFlash);
+
+    // Lantern charge-up glow for shooter right before firing
+    if (e.kind === 'shooter' && e.telegraphTimer > 0) {
+      ctx.fillStyle = `rgba(240, 184, 104, ${(0.35 + 0.25 * Math.sin(this.animTime * 32)).toFixed(3)})`;
+      ctx.beginPath();
+      ctx.arc(-w * 0.25, -h * 0.58, 13 + Math.sin(this.animTime * 26) * 4, 0, Math.PI * 2);
+      ctx.fill();
+    }
     ctx.restore();
 
     // Minimalist HP bar for damaged bruisers
@@ -649,6 +729,70 @@ export class GameRenderer {
       ctx.fillStyle = ENEMY_ARCHETYPES.bruiser.color;
       ctx.fillRect(e.x - bw / 2, by, bw * ratio, 4);
     }
+  }
+
+  private drawCorpse(ctx: CanvasRenderingContext2D, c: Corpse): void {
+    const entry = this.assets.enemies[c.kind];
+    if (!entry.loaded) return;
+    const baseHeightMap: Record<Enemy['kind'], number> = {
+      swarm: 48,
+      chaser: 68,
+      shooter: 68,
+      bruiser: 92,
+      miniboss: 122,
+      boss: 158,
+    };
+    const h = baseHeightMap[c.kind];
+    const w = (entry.img.naturalWidth / Math.max(1, entry.img.naturalHeight)) * h;
+    const alpha = Math.max(0, c.life / c.maxLife);
+    const shrink = 0.65 + alpha * 0.35;
+
+    ctx.save();
+    ctx.globalAlpha = alpha * 0.85;
+    ctx.translate(c.x, c.y + c.radius * 0.25);
+    ctx.rotate(c.angle * 0.32);
+    ctx.scale(c.facingScale * shrink, shrink * (0.55 + alpha * 0.45));
+    ctx.drawImage(entry.img, -w / 2, -h + 8, w, h);
+    if (entry.flashCanvas && alpha > 0.68) {
+      ctx.globalAlpha = (alpha - 0.68) * 2.2;
+      ctx.drawImage(entry.flashCanvas, -w / 2, -h + 8, w, h);
+    }
+    ctx.restore();
+  }
+
+  private drawFlare(ctx: CanvasRenderingContext2D, fl: AttackFlare): void {
+    const t = Math.max(0, fl.life / fl.maxLife);
+    ctx.save();
+    ctx.translate(fl.x, fl.y);
+    ctx.globalAlpha = t * 0.9;
+
+    if (fl.kind === 'stomp') {
+      ctx.scale(1, 0.48);
+      ctx.strokeStyle = fl.color;
+      ctx.lineWidth = 3.5 * t;
+      ctx.beginPath();
+      ctx.arc(0, 0, fl.radius * (0.45 + (1 - t) * 0.85), 0, Math.PI * 2);
+      ctx.stroke();
+    } else if (fl.kind === 'slash') {
+      ctx.rotate(fl.angle);
+      ctx.strokeStyle = fl.color;
+      ctx.lineWidth = 4 * t;
+      ctx.beginPath();
+      ctx.arc(0, 0, fl.radius * (0.85 + (1 - t) * 0.35), -0.9, 0.9);
+      ctx.stroke();
+    } else {
+      ctx.rotate(fl.angle);
+      const r = fl.radius * (0.6 + (1 - t) * 0.5);
+      ctx.fillStyle = fl.color;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, r * 0.9, r * 0.42, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#fff9eb';
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 0.25, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
   }
 
   private drawSpriteWithFlash(
@@ -672,6 +816,20 @@ export class GameRenderer {
 
   private drawProjectiles(ctx: CanvasRenderingContext2D, state: RenderState): void {
     for (const proj of state.projectiles) {
+      // Motion ribbon / ember trail
+      if (proj.trail.length > 1) {
+        ctx.save();
+        for (let i = 0; i < proj.trail.length - 1; i++) {
+          const t = (i + 1) / proj.trail.length;
+          ctx.globalAlpha = t * (proj.fromEnemy ? 0.34 : 0.42);
+          ctx.fillStyle = proj.color;
+          ctx.beginPath();
+          ctx.arc(proj.trail[i].x, proj.trail[i].y, proj.radius * (0.35 + t * 0.55), 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+
       ctx.save();
       ctx.translate(proj.x, proj.y);
 
