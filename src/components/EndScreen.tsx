@@ -44,15 +44,17 @@ export function EndScreen({
             <strong className="mono">{snapshot.kills}</strong>
           </div>
           <div className="end-stat">
-            <span>Cấp độ</span>
-            <strong className="mono">LV {snapshot.level}</strong>
+            <span>Mảnh Linh Hồn</span>
+            <strong className="mono end-shard-gain">
+              +{snapshot.lastRunShards.toLocaleString()} ◈
+            </strong>
           </div>
         </div>
 
         <div className="end-record-line">
-          Kỷ lục: <strong className="mono">{snapshot.highScore.toLocaleString()}</strong>
+          Tổng Mảnh Hồn: <strong className="mono">{snapshot.soulShards.toLocaleString()} ◈</strong>
           {' · '}
-          Tốt nhất: <strong className="mono">{formatTime(snapshot.bestTime)}</strong>
+          Kỷ lục: <strong className="mono">{snapshot.highScore.toLocaleString()}</strong>
         </div>
 
         <div className="dialog-actions">
@@ -69,7 +71,7 @@ export function EndScreen({
             <kbd>Enter</kbd>
           </button>
           <button className="btn btn--subtle btn--full" onClick={onMenu}>
-            Về màn hình chính
+            Về màn hình chính (Đền Cổ)
           </button>
         </div>
       </div>

@@ -5,11 +5,18 @@ Game hành động sinh tồn **2D Top-Down Action Roguelite (Survivors-like)** 
 Hóa thân thành **Chrono Ranger** giữa sân đá tàn tích cổ — lướt để để lại **Bóng Echo**, nhại lại loạt đạn và phát nổ dư chấn thời gian quét sạch bầy quái.
 
 ## Cách chơi
-- `WASD` hoặc phím mũi tên: Di chuyển 8 hướng
+- `WASD` hoặc phím mũi tên: Di chuyển 8 hướng (tận dụng cột đá để chắn đạn địch)
 - `Space` / `Shift`: **Echo Dash** (lướt nhanh miễn sát thương và để lại một **Bóng Echo** — nhại lại loạt đạn giữa chừng và phát nổ sóng xung kích xóa đạn địch sau `1.2s`)
-- `1` / `2` / `3` hoặc click chuột: Chọn thẻ nâng cấp khi lên cấp
-- `P` / `Esc`: Tạm dừng
+- `E` / `Q`: Kích hoạt **Chrono Overdrive** khi đầy năng lượng (tăng tốc bắn, tốc chạy, sát thương & hồi đầy lượt Dash trong `6s`)
+- `1` / `2` / `3` hoặc click chuột: Chọn thẻ nâng cấp khi lên cấp (`R` để đổi bộ thẻ)
+- `P` / `Esc`: Tạm dừng & cài đặt (`SFX`, `BGM`, rung màn hình, số sát thương)
 - `Enter`: Bắt đầu / Chơi lại nhanh
+
+## Tính năng nổi bật (V2)
+- **3 lớp nhân vật:** *Chrono Ranger*, *Ashen Duelist*, *Gilded Warden*
+- **Đền Cổ Linh Hồn (Meta-progression):** Dùng **Mảnh Linh Hồn (`◈`)** kiếm sau mỗi ván để nâng cấp vĩnh viễn 6 chỉ số
+- **Combo & Vật phẩm rơi:** Chuỗi hạ gục nhân điểm lên tới `×2.5`, rơi bình máu (`✚`), nam châm hút XP (`◎`) và mảnh hồn (`◈`)
+- **La bàn Boss & Nhạc nền BGM:** Chỉ hướng Boss khi ngoài màn hình, nhạc nền dark-fantasy tổng hợp bằng Web Audio API
 
 ## Mục tiêu
 - Sống sót và vượt qua 6 đợt quái (Chaser, Swarm, Bruiser, Shooter).

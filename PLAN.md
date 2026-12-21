@@ -43,6 +43,22 @@
 - [x] Bóng đổ tiếp xúc dưới chân, lật trái/phải tự nhiên, chuyển động nhấp nhô/nghiêng theo từng loại sinh vật.
 - [x] Cache silhouette offscreen cho hiệu ứng **hit-flash trắng theo đúng viền cơ thể**.
 - [x] Hiệu ứng vòng rune đồng đứt nét và chuỗi bóng mờ cho **Echo Dash**.
+- [x] **Hoạt ảnh V1.5 (Squash & Stretch + Juice):**
+  - Fix bug hướng quay Boss (`WARDEN ALPHA` / `CHRONO SOVEREIGN` giờ luôn đối mặt người chơi thay vì xoay tròn).
+  - Spring `squashX/squashY` khi Dash, tiếp đất, bắn, bị thương và khi Echo nổ.
+  - `facingScale` lật trái/phải mượt mà cho nhân vật chính & quái.
+  - Bụi bước chân (`spawnDust`), vòng dậm đất (`stomp`) cho Golem, tia chém (`slash`) khi cận chiến, tia sáng đèn lồng (`muzzle`) khi bắn.
+  - **Telegraph tụ năng lượng:** *Shooter* và *Boss* hút tia lửa vào trước khi bắn/lao.
+  - **Death animation (`corpses`):** quái/Boss khi chết bị văng ngã, thu nhỏ và tan biến dần thay vì biến mất đột ngột.
+  - **Projectile motion trails** + **Spawn pop-in** cho quái và Echo Clone + halo vàng ngọc khi lên cấp.
+
+### Figma Design File (Tài khoản Lê Tùng)
+- [x] Đã tạo file [ECHO DRIFT — Ashen Ruins UI & Animation Spec](https://www.figma.com/design/TAKtgQiXyeVqz8Lv3dmUD9) trong folder `622818864`:
+  - `00 · Ashen Ruins Design System & Components` (20 Variable Tokens, typography `Cinzel`/`Inter`/`JetBrains Mono`, components `KeycapBadge`, `BrassButton/Primary`, `UpgradeCard`).
+  - `01 · Start Screen (1280×800)`
+  - `02 · Gameplay HUD & Boss (1280×800)`
+  - `03 · Level-Up Upgrades (1280×800)`
+  - `04 · Animation Spec & Free CC0 Itch.io Assets`
 
 ### Giao Diện UI (`src/components/`, `src/index.css`, `index.html`)
 - [x] `StartScreen.tsx`: Chân dung *Chrono Ranger*, nút `BẮT ĐẦU CHƠI` đồng cổ, nút đổi chế độ ngắm/âm thanh, bảng kỷ lục, nền sân đấu sống động phía sau.
@@ -79,23 +95,35 @@
 ## 4. Việc Cần Làm Tiếp (Backlog Theo Ưu Tiên)
 
 ### V1.5 — Tinh Chỉnh Cảm Giác Chơi & Chất Lượng Hình Ảnh
-- [ ] **Va chạm cột đá (tùy chọn):** Hiện cột đá là đạo cụ trang trí (đi xuyên qua được). Có thể thêm collider tròn nhẹ ở chân cột để người chơi kiting né đạn *Shooter* và *Boss* chiến thuật hơn.
-- [ ] **Thay sprite riêng cho `player.png` & `enemy_miniboss.png`** (khi quota ảnh reset hoặc dùng pack miễn phí từ itch.io) + tạo lại `player_echo.png` tương ứng.
-- [ ] **Hoạt ảnh chi tiết hơn:** Thêm vung tay/lấp lánh nhẹ ở đèn lồng khi bắn, hiệu ứng lá rơi/bụi bay qua màn hình khi Echo nổ.
-- [ ] **Nhạc nền nhẹ (BGM):** Tạo ambient drone/melody tối giản bằng Web Audio API (có nút chỉnh riêng SFX/BGM).
+- [x] **Va chạm cột đá (`COURTYARD_PILLARS`):** Chân cột đá giờ có collider tròn chống đi xuyên và **chặn đạn địch**, giúp người chơi kiting chiến thuật trước *Shooter* và *Boss*.
+- [x] **Hoạt ảnh chi tiết hơn:** Đã hoàn thành squash/stretch, lật mượt, bụi chân, muzzle/slash/stomp flare, death dissolve, telegraph hút hạt, projectile ribbon trails và fix hướng quay Boss.
+- [x] **Nhạc nền nhẹ (BGM):** Ambient drone + giai điệu ngũ cung thứ bằng Web Audio API trong `audio.ts`, có nút bật/tắt `BGM` riêng biệt với `SFX`.
+- [ ] **Thay sprite sheet riêng cho `player.png` & `enemy_miniboss.png`** (nếu tìm được pack phù hợp trên `itch.io` hoặc khi quota ảnh reset).
 - [ ] **Cân bằng độ khó (Playtest 1–5 phút):** Tinh chỉnh tốc độ spawn wave 3–6, máu `WARDEN ALPHA` (`1850`) và `CHRONO SOVEREIGN` (`4200`), lượng rơi XP và tốc độ hồi `Echo Dash`.
 - [ ] **Kiểm chứng màn Level-Up & Boss Fight:** Chơi thực tế qua `03:00` và `05:00` để đảm bảo UI thanh máu Boss, banner cảnh báo và thẻ nâng cấp hiển thị đẹp, không đè nhau.
 
-### V2 — Mở Rộng Để Phát Hành
-- [ ] **Chọn nhân vật / lớp (Class select):** 2–3 hero khởi đầu (ví dụ *Chrono Ranger*, *Brass Knight*, *Lantern Alchemist*).
-- [ ] **Tiền tệ & Nâng cấp vĩnh viễn (Meta-progression):** Lưu mảnh linh hồn sau mỗi trận vào `localStorage` để mở khóa chỉ số khởi đầu.
-- [ ] **Hỗ trợ Mobile / Cảm ứng:** Joystick ảo bên trái + nút Echo Dash bên phải.
-- [ ] **Đa ngôn ngữ (VI / EN)** và **trang cài đặt nhỏ** (độ rung màn hình, bật/tắt số sát thương).
+### V2 — Đã Hoàn Thành Trên Nhánh `feat/v2-meta-combat-polish`
+- [x] **Chọn 3 lớp nhân vật (`src/game/meta.ts`):** *Chrono Ranger* (Cân bằng), *Ashen Duelist* (Tốc bắn nhanh, +1 xuyên sẵn), *Gilded Warden* (Máu trâu, sóng Echo rộng & mạnh).
+- [x] **Đền Cổ Linh Hồn (Meta-progression):** Kiếm **Mảnh Linh Hồn (`◈`)** sau mỗi ván chơi và mua 6 nâng cấp vĩnh viễn cộng dồn lưu trong `localStorage` (*Uy Lực Cổ*, *Sinh Mệnh Bền Bỉ*, *Phong Bộ*, *Dòng Thời Gian*, *Học Giả Tàn Tích*, *Chiêu Hồn*) — có nút hoàn trả 100% để build lại.
+- [x] **Chuỗi Kill Combo & Hệ số Điểm:** Bộ đếm Combo kèm thanh thời gian tụt dần, nhân điểm lên tới `×2.5`.
+- [x] **Chrono Overdrive (`E` / `Q`):** Đánh quái nạp năng lượng chiêu cuối — kích hoạt trong `6s` tăng tốc bắn, tốc chạy, sát thương, hồi đầy lượt `Echo Dash`, viền vàng ấm + hào quang quanh người chơi.
+- [x] **Đổi bộ thẻ nâng cấp (Reroll `R`):** `2` lượt reroll mỗi ván ngay trong `UpgradeModal`.
+- [x] **Vật phẩm rơi chiến thuật (`Pickup`):** Bình hồi máu (`✚`), Nam châm hút toàn bộ XP (`◎`), Túi Mảnh Linh Hồn (`◈`).
+- [x] **La bàn chỉ hướng Boss (Offscreen Boss Radar):** Mũi tên ở viền màn hình kèm khoảng cách (`m`) khi Boss đứng ngoài tầm camera.
+- [x] **Cài đặt nâng cao trong `PauseModal`:** Bật/tắt riêng `SFX`, `Nhạc nền (BGM)`, `Rung màn hình`, và `Hiện/Ẩn số sát thương`.
+
+### V2+ — Còn Lại Để Phát Hành Public
+- [ ] **Hỗ trợ Mobile / Cảm ứng:** Joystick ảo bên trái + nút Echo Dash / Overdrive bên phải.
+- [ ] **Đa ngôn ngữ (VI / EN).**
 - [ ] **Deploy bản public:** Đưa lên Vercel / Netlify / GitHub Pages (hoặc itch.io HTML5 build).
 
 ---
 
 ## 5. Ghi Chú Tham Khảo Asset Miễn Phí (itch.io)
+- **Dark Fantasy RPG Icons & UI - Free Starter Pack** — ParkEusung (CC0 1.0, 12 skill icons 256×256 + 4 khung 9-slice + VFX spritesheets + UI SFX)
+- **Classic Dark Fantasy RPG UI Kit** — Amompharetus (CC0, HUD globes, 9-slice panels PNG/SVG)
+- **Free Pixel RPG UI & Relit Icons Pack** — fungfungfung (CC0, 128 pixel UI assets)
+- **Ironcrypt Dark Fantasy Pixel UI - Free Sample** — indietoolsmith (CC0, iron panels + buttons + UI SFX)
 - **Micro Roguelike** — Kenney (CC0)
 - **Free CC0 Top Down Tileset Template Pixel Art** — RGS_Dev (CC0)
 - **Bitcrawl - Roguelike Free Pixelart Assets** — aamatniekss

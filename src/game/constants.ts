@@ -1,4 +1,4 @@
-import type { EnemyKind } from './types';
+import type { CourtyardPillar, EnemyKind } from './types';
 
 export const ARENA_WIDTH = 2000;
 export const ARENA_HEIGHT = 1400;
@@ -10,6 +10,23 @@ export const MAX_DT = 0.05;
 export const MAX_PARTICLES = 280;
 export const MAX_FLOATING_TEXTS = 65;
 export const MAX_ENEMIES = 135;
+export const MAX_CORPSES = 48;
+export const MAX_FLARES = 48;
+
+export const COMBO_TIMEOUT_SECONDS = 3.2;
+export const OVERDRIVE_DURATION_SECONDS = 6.0;
+export const BASE_REROLLS_PER_RUN = 2;
+
+export const COURTYARD_PILLARS: CourtyardPillar[] = [
+  { x: 640, y: 470, radius: 34, scale: 0.92, flip: false },
+  { x: 1360, y: 470, radius: 35, scale: 0.95, flip: true },
+  { x: 640, y: 940, radius: 33, scale: 0.9, flip: true },
+  { x: 1360, y: 940, radius: 35, scale: 0.96, flip: false },
+  { x: 300, y: 310, radius: 38, scale: 1.05, flip: false },
+  { x: 1700, y: 310, radius: 37, scale: 1.02, flip: true },
+  { x: 310, y: 1120, radius: 36, scale: 1.0, flip: true },
+  { x: 1690, y: 1110, radius: 38, scale: 1.04, flip: false },
+];
 
 export const PLAYER_BASE = {
   radius: 17,
@@ -114,4 +131,5 @@ export const COLORS = {
   xpSmall: '#6cc9b9',
   xpLarge: '#e8b954',
   hpDamage: '#d9534f',
+  overdrive: '#f0c97a',
 };
