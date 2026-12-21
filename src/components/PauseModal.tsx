@@ -6,7 +6,10 @@ interface PauseModalProps {
   onRestart: () => void;
   onMenu: () => void;
   onToggleMute: () => void;
+  onToggleBgm: () => void;
   onToggleAimMode: () => void;
+  onToggleShake: () => void;
+  onToggleDamageNumbers: () => void;
 }
 
 export function PauseModal({
@@ -15,7 +18,10 @@ export function PauseModal({
   onRestart,
   onMenu,
   onToggleMute,
+  onToggleBgm,
   onToggleAimMode,
+  onToggleShake,
+  onToggleDamageNumbers,
 }: PauseModalProps) {
   return (
     <div className="overlay overlay--dim">
@@ -34,9 +40,23 @@ export function PauseModal({
               Ngắm: <strong>{snapshot.aimMode === 'auto' ? 'Tự động' : 'Chuột'}</strong>
             </button>
             <button className="btn btn--ghost" onClick={onToggleMute}>
-              Âm thanh: <strong>{snapshot.muted ? 'Tắt' : 'Bật'}</strong>
+              SFX: <strong>{snapshot.muted ? 'Tắt' : 'Bật'}</strong>
             </button>
           </div>
+
+          <div className="menu-secondary-row">
+            <button className="btn btn--ghost" onClick={onToggleBgm}>
+              Nhạc nền: <strong>{snapshot.bgmMuted ? 'Tắt' : 'Bật'}</strong>
+            </button>
+            <button className="btn btn--ghost" onClick={onToggleShake}>
+              Rung màn: <strong>{snapshot.screenShake ? 'Bật' : 'Tắt'}</strong>
+            </button>
+          </div>
+
+          <button className="btn btn--ghost btn--full" onClick={onToggleDamageNumbers}>
+            Số sát thương:{' '}
+            <strong>{snapshot.showDamageNumbers ? 'Hiện' : 'Ẩn'}</strong>
+          </button>
 
           <button className="btn btn--secondary btn--full" onClick={onRestart}>
             Chơi lại từ đầu

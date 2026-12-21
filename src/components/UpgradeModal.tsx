@@ -3,7 +3,9 @@ import type { UpgradeChoice, UpgradeId } from '../game/types';
 interface UpgradeModalProps {
   level: number;
   choices: UpgradeChoice[];
+  rerollsLeft: number;
   onSelect: (id: UpgradeId) => void;
+  onReroll: () => void;
 }
 
 const RARITY_LABEL: Record<string, string> = {
@@ -12,7 +14,13 @@ const RARITY_LABEL: Record<string, string> = {
   epic: 'SỬ THI',
 };
 
-export function UpgradeModal({ level, choices, onSelect }: UpgradeModalProps) {
+export function UpgradeModal({
+  level,
+  choices,
+  rerollsLeft,
+  onSelect,
+  onReroll,
+}: UpgradeModalProps) {
   return (
     <div className="overlay overlay--dim">
       <div className="upgrade-modal">
@@ -69,6 +77,17 @@ export function UpgradeModal({ level, choices, onSelect }: UpgradeModalProps) {
               </div>
             </button>
           ))}
+        </div>
+
+        <div className="upgrade-actions">
+          <button
+            className="btn btn--ghost"
+            disabled={rerollsLeft <= 0}
+            onClick={onReroll}
+          >
+            <span>↻ Đổi bộ thẻ ({rerollsLeft})</span>
+            <kbd>R</kbd>
+          </button>
         </div>
       </div>
     </div>

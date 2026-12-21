@@ -5,14 +5,18 @@ interface HudProps {
   snapshot: GameSnapshot;
   onTogglePause: () => void;
   onToggleMute: () => void;
+  onToggleBgm: () => void;
   onToggleAimMode: () => void;
+  onActivateOverdrive: () => void;
 }
 
 export function Hud({
   snapshot,
   onTogglePause,
   onToggleMute,
+  onToggleBgm,
   onToggleAimMode,
+  onActivateOverdrive,
 }: HudProps) {
   const hpPct = Math.max(0, Math.min(100, (snapshot.hp / snapshot.maxHp) * 100));
   const xpPct = Math.max(
@@ -20,6 +24,11 @@ export function Hud({
     Math.min(100, (snapshot.xp / Math.max(1, snapshot.xpToNext)) * 100)
   );
   const lowHp = hpPct < 30;
+  const comboMult = Math.min(2.5, 1 + Math.floor(snapshot.combo / 5) * 0.1);
+  const odReady = !snapshot.overdriveActive && snapshot.overdriveCharge >= 100;
+  const odPct = snapshot.overdriveActive
+    ? (snapshot.overdriveTimer / Math.max(0.1, snapshot.overdriveDuration)) * 100
+    : Math.min(100, snapshot.overdriveCharge);
 
   return (
     <div className="hud">
@@ -85,7 +94,7 @@ export function Hud({
         )}
       </div>
 
-      {/* Top Right: Score & Quick Controls */}
+      {/* Top Right: Score, Combo & Quick Controls */}
       <div className="hud-right">
         <div className="hud-panel hud-stats">
           <div className="stat-item">
@@ -99,6 +108,22 @@ export function Hud({
             <strong className="stat-value mono">{snapshot.kills}</strong>
           </div>
         </div>
+
+        {snapshot.combo >= 3 && (
+          <div className="combo-badge">
+            <div className="combo-top">
+              <span className="combo-count mono">{snapshot.combo}×</span>
+              <span className="combo-mult mono">×{comboMult.toFixed(1)}</span>
+            </div>
+            <div className="combo-bar">
+              <div
+                className="combo-bar-fill"
+                style={{ width: `${snapshot.comboProgress * 100}%` }}
+              />
+            </div>
+          </div>
+        )}
+
         <div className="hud-icon-row">
           <button
             className="icon-btn"
@@ -109,10 +134,17 @@ export function Hud({
           </button>
           <button
             className="icon-btn"
-            onClick={onToggleMute}
-            title={snapshot.muted ? 'Bật âm thanh' : 'Tắt âm thanh'}
+            onClick={onToggleBgm}
+            title={snapshot.bgmMuted ? 'Bật nhạc nền' : 'Tắt nhạc nền'}
           >
-            {snapshot.muted ? 'MUTE' : 'SFX'}
+            {snapshot.bgmMuted ? 'BGM:✕' : 'BGM'}
+          </button>
+          <button
+            className="icon-btn"
+            onClick={onToggleMute}
+            title={snapshot.muted ? 'Bật SFX' : 'Tắt SFX'}
+          >
+            {snapshot.muted ? 'SFX:✕' : 'SFX'}
           </button>
           <button
             className="icon-btn"
@@ -137,30 +169,51 @@ export function Hud({
         </div>
       )}
 
-      {/* Bottom Center: Echo Dash indicator */}
-      <div className="hud-dash">
-        <span className="dash-label">
-          ECHO DASH <kbd>SPACE</kbd>
-        </span>
-        <div className="dash-pips">
-          {Array.from({ length: snapshot.dashMaxCharges }).map((_, idx) => {
-            const filled = idx < snapshot.dashCharges;
-            const recharging = idx === snapshot.dashCharges;
-            const widthPct = filled
-              ? 100
-              : recharging
-                ? snapshot.dashRechargeProgress * 100
-                : 0;
-            return (
-              <div
-                key={idx}
-                className={`dash-pip ${filled ? 'dash-pip--ready' : ''}`}
-              >
-                <div className="dash-pip-fill" style={{ width: `${widthPct}%` }} />
-              </div>
-            );
-          })}
+      {/* Bottom Center: Echo Dash & Chrono Overdrive */}
+      <div className="hud-bottom-dock">
+        <div className="hud-dash">
+          <span className="dash-label">
+            ECHO DASH <kbd>SPACE</kbd>
+          </span>
+          <div className="dash-pips">
+            {Array.from({ length: snapshot.dashMaxCharges }).map((_, idx) => {
+              const filled = idx < snapshot.dashCharges;
+              const recharging = idx === snapshot.dashCharges;
+              const widthPct = filled
+                ? 100
+                : recharging
+                  ? snapshot.dashRechargeProgress * 100
+                  : 0;
+              return (
+                <div
+                  key={idx}
+                  className={`dash-pip ${filled ? 'dash-pip--ready' : ''}`}
+                >
+                  <div className="dash-pip-fill" style={{ width: `${widthPct}%` }} />
+                </div>
+              );
+            })}
+          </div>
         </div>
+
+        <button
+          className={`hud-overdrive ${
+            snapshot.overdriveActive
+              ? 'hud-overdrive--active'
+              : odReady
+                ? 'hud-overdrive--ready'
+                : ''
+          }`}
+          onClick={onActivateOverdrive}
+          title="Kích hoạt Chrono Overdrive (E)"
+        >
+          <span className="od-label">
+            {snapshot.overdriveActive ? 'OVERDRIVE!' : 'OVERDRIVE'} <kbd>E</kbd>
+          </span>
+          <div className="od-bar">
+            <div className="od-bar-fill" style={{ width: `${odPct}%` }} />
+          </div>
+        </button>
       </div>
     </div>
   );

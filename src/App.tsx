@@ -5,7 +5,12 @@ import { PauseModal } from './components/PauseModal';
 import { StartScreen } from './components/StartScreen';
 import { UpgradeModal } from './components/UpgradeModal';
 import { GameEngine } from './game/engine';
-import type { GameSnapshot, UpgradeId } from './game/types';
+import type {
+  GameSnapshot,
+  HeroClassId,
+  MetaUpgradeId,
+  UpgradeId,
+} from './game/types';
 
 export function App() {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -38,9 +43,21 @@ export function App() {
     engine.setPaused(snapshot.phase !== 'paused');
   };
   const handleToggleMute = () => engineRef.current?.toggleMute();
+  const handleToggleBgm = () => engineRef.current?.toggleBgmMute();
   const handleToggleAimMode = () => engineRef.current?.toggleAimMode();
+  const handleToggleShake = () => engineRef.current?.toggleScreenShake();
+  const handleToggleDamageNumbers = () =>
+    engineRef.current?.toggleDamageNumbers();
+  const handleSelectClass = (id: HeroClassId) =>
+    engineRef.current?.selectHeroClass(id);
+  const handleBuyMeta = (id: MetaUpgradeId) =>
+    engineRef.current?.buyMetaUpgrade(id);
+  const handleResetMeta = () => engineRef.current?.resetMetaUpgrades();
   const handleSelectUpgrade = (id: UpgradeId) =>
     engineRef.current?.selectUpgrade(id);
+  const handleReroll = () => engineRef.current?.rerollUpgrades();
+  const handleActivateOverdrive = () =>
+    engineRef.current?.activateOverdrive();
 
   return (
     <div
@@ -57,7 +74,11 @@ export function App() {
         <StartScreen
           snapshot={snapshot}
           onStart={handleStart}
+          onSelectClass={handleSelectClass}
+          onBuyMeta={handleBuyMeta}
+          onResetMeta={handleResetMeta}
           onToggleMute={handleToggleMute}
+          onToggleBgm={handleToggleBgm}
           onToggleAimMode={handleToggleAimMode}
         />
       )}
@@ -70,7 +91,9 @@ export function App() {
             snapshot={snapshot}
             onTogglePause={handlePauseToggle}
             onToggleMute={handleToggleMute}
+            onToggleBgm={handleToggleBgm}
             onToggleAimMode={handleToggleAimMode}
+            onActivateOverdrive={handleActivateOverdrive}
           />
         )}
 
@@ -78,7 +101,9 @@ export function App() {
         <UpgradeModal
           level={snapshot.level}
           choices={snapshot.upgradeChoices}
+          rerollsLeft={snapshot.rerollsLeft}
           onSelect={handleSelectUpgrade}
+          onReroll={handleReroll}
         />
       )}
 
@@ -89,7 +114,10 @@ export function App() {
           onRestart={handleStart}
           onMenu={handleMenu}
           onToggleMute={handleToggleMute}
+          onToggleBgm={handleToggleBgm}
           onToggleAimMode={handleToggleAimMode}
+          onToggleShake={handleToggleShake}
+          onToggleDamageNumbers={handleToggleDamageNumbers}
         />
       )}
 

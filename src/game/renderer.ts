@@ -4,17 +4,19 @@ import {
   ARENA_HEIGHT,
   ARENA_WIDTH,
   COLORS,
+  COURTYARD_PILLARS,
   ENEMY_ARCHETYPES,
 } from './constants';
 import type { RenderState } from './engine';
-import type { AttackFlare, Corpse, EchoClone, Enemy } from './types';
-
-interface RuinProp {
-  x: number;
-  y: number;
-  scale: number;
-  flip: boolean;
-}
+import { HERO_CLASS_MAP } from './meta';
+import type {
+  AttackFlare,
+  Corpse,
+  CourtyardPillar,
+  EchoClone,
+  Enemy,
+  Pickup,
+} from './types';
 
 interface Brazier {
   x: number;
@@ -36,7 +38,6 @@ export class GameRenderer {
   private ctx: CanvasRenderingContext2D;
   private assets: GameAssets;
   private groundPattern: CanvasPattern | null = null;
-  private props: RuinProp[];
   private braziers: Brazier[];
   private motes: AmbientMote[];
   private animTime = 0;
@@ -49,18 +50,6 @@ export class GameRenderer {
     }
     this.ctx = context;
     this.assets = loadGameAssets();
-
-    // Hand-placed atmospheric courtyard pillars (visual framing, non-blocking)
-    this.props = [
-      { x: 640, y: 470, scale: 0.92, flip: false },
-      { x: 1360, y: 470, scale: 0.95, flip: true },
-      { x: 640, y: 940, scale: 0.9, flip: true },
-      { x: 1360, y: 940, scale: 0.96, flip: false },
-      { x: 300, y: 310, scale: 1.05, flip: false },
-      { x: 1700, y: 310, scale: 1.02, flip: true },
-      { x: 310, y: 1120, scale: 1.0, flip: true },
-      { x: 1690, y: 1110, scale: 1.04, flip: false },
-    ];
 
     // Warm antique braziers casting amber light pools on the courtyard flagstones
     this.braziers = [
@@ -110,6 +99,7 @@ export class GameRenderer {
     this.drawBraziersBase(ctx);
     this.drawShockwaves(ctx, state);
     this.drawXpOrbs(ctx, state);
+    this.drawPickups(ctx, state);
 
     // Draw Echo floor rings before characters so characters stand on top
     for (const echo of state.echos) {
@@ -124,7 +114,7 @@ export class GameRenderer {
     // Y-sorted 2.5D entities (pillars, corpses, player, echoes, enemies) for crisp depth!
     const drawables: Array<{ y: number; draw: () => void }> = [];
 
-    for (const prop of this.props) {
+    for (const prop of COURTYARD_PILLARS) {
       drawables.push({
         y: prop.y,
         draw: () => this.drawPillar(ctx, prop),
@@ -209,6 +199,27 @@ export class GameRenderer {
       );
       ctx.fillStyle = danger;
       ctx.fillRect(0, 0, width, height);
+    }
+
+    // Warm golden edge aura during Chrono Overdrive
+    if (state.overdriveActive) {
+      const od = ctx.createRadialGradient(
+        width / 2,
+        height / 2,
+        Math.min(width, height) * 0.34,
+        width / 2,
+        height / 2,
+        Math.max(width, height) * 0.7
+      );
+      od.addColorStop(0, 'rgba(240, 201, 122, 0)');
+      od.addColorStop(1, 'rgba(216, 169, 85, 0.2)');
+      ctx.fillStyle = od;
+      ctx.fillRect(0, 0, width, height);
+    }
+
+    // Offscreen Boss Radar Arrow (diegetic edge indicator)
+    if (state.phase === 'playing') {
+      this.drawOffscreenBossIndicator(ctx, state);
     }
   }
 
@@ -339,7 +350,7 @@ export class GameRenderer {
     }
   }
 
-  private drawPillar(ctx: CanvasRenderingContext2D, prop: RuinProp): void {
+  private drawPillar(ctx: CanvasRenderingContext2D, prop: CourtyardPillar): void {
     const entry = this.assets.pillar;
     const h = 112 * prop.scale;
     const w = entry.loaded
@@ -398,6 +409,113 @@ export class GameRenderer {
       ctx.fill();
       ctx.restore();
     }
+  }
+
+  private drawPickups(ctx: CanvasRenderingContext2D, state: RenderState): void {
+    for (const pk of state.pickups) {
+      this.drawSinglePickup(ctx, pk);
+    }
+  }
+
+  private drawSinglePickup(ctx: CanvasRenderingContext2D, pk: Pickup): void {
+    const bob = Math.sin(pk.bobOffset) * 3.5;
+    const blink = pk.life < 4 && Math.floor(this.animTime * 10) % 2 === 0;
+    if (blink) return;
+
+    const palette =
+      pk.kind === 'heal'
+        ? { main: '#d96f66', glow: 'rgba(217, 111, 102, 0.34)', glyph: '✚' }
+        : pk.kind === 'magnet'
+          ? { main: '#e8b954', glow: 'rgba(232, 185, 84, 0.34)', glyph: '◎' }
+          : { main: '#66c4b5', glow: 'rgba(102, 196, 181, 0.34)', glyph: '◈' };
+
+    ctx.save();
+    ctx.translate(pk.x, pk.y + bob);
+
+    // Warm halo pulse
+    ctx.fillStyle = palette.glow;
+    ctx.beginPath();
+    ctx.arc(0, 0, pk.radius + 9 + Math.sin(pk.bobOffset * 1.4) * 2.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Ornate medallion
+    ctx.fillStyle = '#1b1c1f';
+    ctx.strokeStyle = palette.main;
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.arc(0, 0, pk.radius, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = palette.main;
+    ctx.font = '700 13px "Inter", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(palette.glyph, 0, 1);
+
+    ctx.restore();
+  }
+
+  private drawOffscreenBossIndicator(
+    ctx: CanvasRenderingContext2D,
+    state: RenderState
+  ): void {
+    const boss = state.enemies.find(
+      (e) => e.kind === 'boss' || e.kind === 'miniboss'
+    );
+    if (!boss) return;
+
+    const sx = boss.x - state.cameraX + state.width / 2;
+    const sy = boss.y - state.cameraY + state.height / 2;
+    const pad = 42;
+    if (
+      sx >= pad &&
+      sx <= state.width - pad &&
+      sy >= pad &&
+      sy <= state.height - pad
+    ) {
+      return;
+    }
+
+    const cx = state.width / 2;
+    const cy = state.height / 2;
+    const angle = Math.atan2(sy - cy, sx - cx);
+    const maxX = state.width / 2 - pad;
+    const maxY = state.height / 2 - pad;
+    const cos = Math.cos(angle);
+    const sin = Math.sin(angle);
+    const tx = Math.abs(cos) > 0.001 ? maxX / Math.abs(cos) : 9999;
+    const ty = Math.abs(sin) > 0.001 ? maxY / Math.abs(sin) : 9999;
+    const t = Math.min(tx, ty);
+    const ix = cx + cos * t;
+    const iy = cy + sin * t;
+    const distMeters = Math.round(Math.hypot(boss.x - state.player.x, boss.y - state.player.y) / 18);
+
+    ctx.save();
+    ctx.translate(ix, iy);
+    ctx.rotate(angle);
+    ctx.fillStyle = boss.kind === 'boss' ? '#c9564e' : '#d98643';
+    ctx.strokeStyle = '#f2ead8';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(15, 0);
+    ctx.lineTo(-10, -10);
+    ctx.lineTo(-5, 0);
+    ctx.lineTo(-10, 10);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+
+    ctx.save();
+    ctx.font = '700 10.5px "JetBrains Mono", monospace';
+    ctx.textAlign = 'center';
+    ctx.strokeStyle = 'rgba(10, 11, 14, 0.9)';
+    ctx.lineWidth = 3;
+    ctx.strokeText(`${distMeters}m`, ix, iy + 22);
+    ctx.fillStyle = '#f0d08a';
+    ctx.fillText(`${distMeters}m`, ix, iy + 22);
+    ctx.restore();
   }
 
   private drawShockwaves(ctx: CanvasRenderingContext2D, state: RenderState): void {
@@ -558,16 +676,34 @@ export class GameRenderer {
       ctx.restore();
     }
 
-    // Draw upright humanoid Chrono Ranger sprite with squash/stretch & velocity lean
+    // Golden-jade Overdrive aura
+    if (state.overdriveActive) {
+      ctx.save();
+      ctx.translate(p.x, p.y + 8);
+      ctx.scale(1, 0.52);
+      ctx.strokeStyle = 'rgba(240, 208, 138, 0.85)';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.arc(0, 0, 36 + Math.sin(this.animTime * 14) * 4, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Draw upright humanoid hero sprite with class tint, squash/stretch & velocity lean
+    const heroDef = HERO_CLASS_MAP[p.classId];
     ctx.save();
     ctx.translate(p.x, p.y + 10 - bob);
     if (p.invulnTimer > 0 && p.dashTimer <= 0 && Math.floor(state.time * 18) % 2 === 0) {
       ctx.globalAlpha = 0.55;
     }
+    if (heroDef.hueFilter !== 'none') {
+      ctx.filter = heroDef.hueFilter;
+    }
     ctx.rotate(velLean + walkTilt + castTilt);
     ctx.scale(facingX * p.squashX, idleBreathe * p.squashY);
 
     this.drawSpriteWithFlash(ctx, entry, -w / 2, -h + 8, w, h, p.hitFlash);
+    ctx.filter = 'none';
 
     // Subtle lantern pulse halo on weapon side while casting
     if (p.castTimer > 0.08) {

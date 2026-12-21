@@ -8,6 +8,18 @@ export type GamePhase =
 
 export type AimMode = 'auto' | 'mouse';
 
+export type HeroClassId = 'ranger' | 'duelist' | 'warden';
+
+export type MetaUpgradeId =
+  | 'might'
+  | 'vitality'
+  | 'agility'
+  | 'echoFlow'
+  | 'wisdom'
+  | 'greed';
+
+export type PickupKind = 'heal' | 'magnet' | 'shards';
+
 export type EnemyKind =
   | 'chaser'
   | 'bruiser'
@@ -34,7 +46,39 @@ export interface Vec2 {
   y: number;
 }
 
+export interface CourtyardPillar {
+  x: number;
+  y: number;
+  radius: number;
+  scale: number;
+  flip: boolean;
+}
+
+export interface HeroClassDefinition {
+  id: HeroClassId;
+  name: string;
+  role: string;
+  tagline: string;
+  accent: string;
+  hueFilter: string;
+  stats: Array<{ label: string; value: string }>;
+  apply: (player: Player) => void;
+}
+
+export interface MetaUpgradeDefinition {
+  id: MetaUpgradeId;
+  title: string;
+  description: string;
+  perLevelLabel: string;
+  maxLevel: number;
+  baseCost: number;
+  costStep: number;
+  icon: string;
+  accent: string;
+}
+
 export interface Player {
+  classId: HeroClassId;
   x: number;
   y: number;
   vx: number;
@@ -188,6 +232,17 @@ export interface XpOrb {
   radius: number;
   color: string;
   bobOffset: number;
+  magnetized?: boolean;
+}
+
+export interface Pickup {
+  id: number;
+  kind: PickupKind;
+  x: number;
+  y: number;
+  radius: number;
+  life: number;
+  bobOffset: number;
 }
 
 export interface Particle {
@@ -244,7 +299,13 @@ export interface SaveData {
   wins: number;
   totalRuns: number;
   muted: boolean;
+  bgmMuted: boolean;
   aimMode: AimMode;
+  screenShake: boolean;
+  showDamageNumbers: boolean;
+  selectedClass: HeroClassId;
+  soulShards: number;
+  metaLevels: Record<MetaUpgradeId, number>;
 }
 
 export interface BossHudInfo {
@@ -277,16 +338,35 @@ export interface GameSnapshot {
   dashCharges: number;
   dashMaxCharges: number;
   dashRechargeProgress: number; // 0..1
+  // Combo & Chrono Overdrive
+  combo: number;
+  comboProgress: number; // 0..1
+  overdriveCharge: number; // 0..100
+  overdriveActive: boolean;
+  overdriveTimer: number;
+  overdriveDuration: number;
+  // Level-up Reroll
+  rerollsLeft: number;
   upgradeChoices: UpgradeChoice[];
   upgradeLevels: Record<UpgradeId, number>;
+  // Boss & Banner
   boss: BossHudInfo | null;
   banner: BannerAlert | null;
+  // Meta & Records
+  selectedClass: HeroClassId;
+  soulShards: number;
+  lastRunShards: number;
+  metaLevels: Record<MetaUpgradeId, number>;
   highScore: number;
   bestTime: number;
   wins: number;
   isNewRecord: boolean;
+  // Settings
   muted: boolean;
+  bgmMuted: boolean;
   aimMode: AimMode;
+  screenShake: boolean;
+  showDamageNumbers: boolean;
 }
 
 export interface GameCallbacks {
