@@ -1,5 +1,10 @@
 export type GamePhase =
   | 'menu'
+  | 'heroes'
+  | 'maps'
+  | 'shrine'
+  | 'records'
+  | 'settings'
   | 'playing'
   | 'paused'
   | 'levelup'
@@ -7,6 +12,43 @@ export type GamePhase =
   | 'gameover';
 
 export type AimMode = 'auto' | 'mouse';
+
+export type QualityLevel = 'high' | 'medium' | 'low';
+
+export interface GameSettings {
+  masterVolume: number; // 0..1
+  sfxVolume: number; // 0..1
+  bgmVolume: number; // 0..1
+  muted: boolean; // SFX
+  bgmMuted: boolean;
+  brightness: number; // 1 = original picture
+  quality: 'auto' | QualityLevel;
+  fpsLimit: 60 | 30; // 30 roughly halves the load on the graphics card
+  showFps: boolean;
+  aimMode: AimMode;
+  screenShake: boolean;
+  showDamageNumbers: boolean;
+}
+
+export type HeroClassId =
+  | 'ranger'
+  | 'duelist'
+  | 'warden'
+  | 'pyro'
+  | 'frost'
+  | 'void';
+
+export type DungeonMapId = 'ruins' | 'crypt' | 'forge';
+
+export type MetaUpgradeId =
+  | 'might'
+  | 'vitality'
+  | 'agility'
+  | 'echoFlow'
+  | 'wisdom'
+  | 'greed';
+
+export type PickupKind = 'heal' | 'magnet' | 'shards';
 
 export type EnemyKind =
   | 'chaser'
@@ -25,16 +67,83 @@ export type UpgradeId =
   | 'echoCharges'
   | 'moveSpeed'
   | 'maxHp'
-  | 'magnet';
+  | 'magnet'
+  | 'critChance'
+  | 'splashFire'
+  | 'skillHaste'
+  | 'evoChronoNova'
+  | 'evoSoulPiercer'
+  | 'evoTempestStride';
 
-export type UpgradeRarity = 'common' | 'rare' | 'epic';
+export type UpgradeRarity = 'common' | 'rare' | 'epic' | 'evolution';
 
 export interface Vec2 {
   x: number;
   y: number;
 }
 
+export interface CourtyardPillar {
+  x: number;
+  y: number;
+  radius: number;
+  scale: number;
+  flip: boolean;
+}
+
+export interface DungeonMapDefinition {
+  id: DungeonMapId;
+  name: string;
+  subtitle: string;
+  difficulty: string;
+  description: string;
+  accent: string;
+  floorTint: string;
+  vignetteColor: string;
+  brazierColor: string;
+  moteColorWarm: string;
+  moteColorCool: string;
+  borderColor: string;
+  enemyHpMult: number;
+  enemySpeedMult: number;
+  xpRewardMult: number;
+  shardRewardMult: number;
+  pillars: CourtyardPillar[];
+  bossNames: { mini: string; final: string };
+}
+
+export interface HeroClassDefinition {
+  id: HeroClassId;
+  name: string;
+  title: string;
+  role: string;
+  tagline: string;
+  lore: string;
+  accent: string;
+  unlockCost: number; // 0 = starter unlocked
+  skill: {
+    name: string;
+    icon: string;
+    cooldown: number;
+    description: string;
+  };
+  stats: Array<{ label: string; value: string; pct: number }>;
+  apply: (player: Player) => void;
+}
+
+export interface MetaUpgradeDefinition {
+  id: MetaUpgradeId;
+  title: string;
+  description: string;
+  perLevelLabel: string;
+  maxLevel: number;
+  baseCost: number;
+  costStep: number;
+  icon: string;
+  accent: string;
+}
+
 export interface Player {
+  classId: HeroClassId;
   x: number;
   y: number;
   vx: number;
@@ -50,6 +159,12 @@ export interface Player {
   projectileSpeed: number;
   projectileCount: number;
   pierce: number;
+  critChance: number; // 0..1
+  critMultiplier: number;
+  splashRadius: number;
+  slowOnHit: number; // seconds
+  burnOnHit: number; // seconds
+  echoNovaOnDetonate: boolean;
   magnetRange: number;
   xpMultiplier: number;
   xp: number;
@@ -57,6 +172,16 @@ export interface Player {
   level: number;
   invulnTimer: number;
   hitFlash: number;
+  // Signature active skill (F / Right Click)
+  skillTimer: number;
+  skillMaxCooldown: number;
+  // Animation polish
+  castTimer: number;
+  stepTimer: number;
+  squashX: number;
+  squashY: number;
+  facingScale: number;
+  levelUpGlow: number;
   // Echo Dash
   dashTimer: number;
   dashDirX: number;
@@ -82,6 +207,8 @@ export interface EchoClone {
   damage: number;
   detonated: boolean;
   volleyFired: boolean;
+  spawnAge: number;
+  castFlash: number;
 }
 
 export interface Shockwave {
@@ -103,8 +230,12 @@ export interface Projectile {
   vy: number;
   radius: number;
   damage: number;
+  isCrit: boolean;
   life: number;
   pierceLeft: number;
+  splashRadius: number;
+  slowOnHit: number;
+  burnOnHit: number;
   hitIds: Set<number>;
   fromEnemy: boolean;
   color: string;
@@ -126,6 +257,9 @@ export interface Enemy {
   xpValue: number;
   scoreValue: number;
   hitFlash: number;
+  slowTimer: number;
+  burnTimer: number;
+  burnTickTimer: number;
   attackTimer: number;
   telegraphTimer: number;
   dashTimer: number;
@@ -133,6 +267,40 @@ export interface Enemy {
   dashDirY: number;
   phase: number;
   name?: string;
+  // Animation polish
+  spawnAge: number;
+  castTimer: number;
+  stepTimer: number;
+  hitDirX: number;
+  hitDirY: number;
+  squashX: number;
+  squashY: number;
+  facingScale: number;
+}
+
+export interface Corpse {
+  kind: EnemyKind;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  angle: number;
+  facingScale: number;
+  radius: number;
+  life: number;
+  maxLife: number;
+  spinDir: number;
+}
+
+export interface AttackFlare {
+  x: number;
+  y: number;
+  angle: number;
+  radius: number;
+  life: number;
+  maxLife: number;
+  color: string;
+  kind: 'muzzle' | 'slash' | 'stomp' | 'frost';
 }
 
 export interface XpOrb {
@@ -143,6 +311,17 @@ export interface XpOrb {
   value: number;
   radius: number;
   color: string;
+  bobOffset: number;
+  magnetized?: boolean;
+}
+
+export interface Pickup {
+  id: number;
+  kind: PickupKind;
+  x: number;
+  y: number;
+  radius: number;
+  life: number;
   bobOffset: number;
 }
 
@@ -179,6 +358,7 @@ export interface UpgradeDefinition {
   maxLevel: number;
   accent: string;
   icon: string;
+  requires?: Partial<Record<UpgradeId, number>>;
   apply: (player: Player) => void;
 }
 
@@ -194,13 +374,17 @@ export interface UpgradeChoice {
   icon: string;
 }
 
-export interface SaveData {
+export interface SaveData extends GameSettings {
   highScore: number;
   bestTime: number;
   wins: number;
   totalRuns: number;
-  muted: boolean;
-  aimMode: AimMode;
+  selectedClass: HeroClassId;
+  unlockedClasses: HeroClassId[];
+  selectedMap: DungeonMapId;
+  clearedMaps: DungeonMapId[];
+  soulShards: number;
+  metaLevels: Record<MetaUpgradeId, number>;
 }
 
 export interface BossHudInfo {
@@ -217,8 +401,9 @@ export interface BannerAlert {
   life: number;
 }
 
-export interface GameSnapshot {
+export interface GameSnapshot extends GameSettings {
   phase: GamePhase;
+  fps: number;
   hp: number;
   maxHp: number;
   xp: number;
@@ -233,16 +418,38 @@ export interface GameSnapshot {
   dashCharges: number;
   dashMaxCharges: number;
   dashRechargeProgress: number; // 0..1
+  // Active Signature Skill (F)
+  skillName: string;
+  skillIcon: string;
+  skillReadyProgress: number; // 0..1
+  skillCooldownLeft: number;
+  // Combo & Chrono Overdrive
+  combo: number;
+  comboProgress: number; // 0..1
+  overdriveCharge: number; // 0..100
+  overdriveActive: boolean;
+  overdriveTimer: number;
+  overdriveDuration: number;
+  // Level-up Reroll
+  rerollsLeft: number;
   upgradeChoices: UpgradeChoice[];
   upgradeLevels: Record<UpgradeId, number>;
+  // Boss & Banner
   boss: BossHudInfo | null;
   banner: BannerAlert | null;
+  // Roster, Maps, Meta & Records
+  selectedClass: HeroClassId;
+  unlockedClasses: HeroClassId[];
+  selectedMap: DungeonMapId;
+  clearedMaps: DungeonMapId[];
+  soulShards: number;
+  lastRunShards: number;
+  metaLevels: Record<MetaUpgradeId, number>;
   highScore: number;
   bestTime: number;
   wins: number;
+  totalRuns: number;
   isNewRecord: boolean;
-  muted: boolean;
-  aimMode: AimMode;
 }
 
 export interface GameCallbacks {

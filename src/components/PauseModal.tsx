@@ -1,12 +1,12 @@
-import type { GameSnapshot } from '../game/types';
+import type { GameSettings, GameSnapshot } from '../game/types';
+import { SettingsPanel } from './SettingsScreen';
 
 interface PauseModalProps {
   snapshot: GameSnapshot;
   onResume: () => void;
   onRestart: () => void;
   onMenu: () => void;
-  onToggleMute: () => void;
-  onToggleAimMode: () => void;
+  onChangeSettings: (patch: Partial<GameSettings>) => void;
 }
 
 export function PauseModal({
@@ -14,34 +14,29 @@ export function PauseModal({
   onResume,
   onRestart,
   onMenu,
-  onToggleMute,
-  onToggleAimMode,
+  onChangeSettings,
 }: PauseModalProps) {
   return (
-    <div className="overlay overlay--dim">
-      <div className="dialog-card">
-        <div className="dialog-eyebrow">TẠM DỪNG</div>
-        <h2 className="dialog-title">Nghỉ tay chút nhé</h2>
+    <div className="overlay overlay--open-scrim">
+      <div className="pause-open">
+        <div className="end-eyebrow">TẠM DỪNG</div>
+        <h2 className="end-title">Nghỉ tay chút nhé</h2>
 
-        <div className="dialog-actions">
-          <button className="btn btn--primary btn--full" onClick={onResume}>
+        <SettingsPanel snapshot={snapshot} onChange={onChangeSettings} />
+
+        <div className="end-actions-row">
+          <button className="open-cta open-cta--primary" onClick={onResume}>
             <span>TIẾP TỤC</span>
             <kbd>P / Esc</kbd>
           </button>
+        </div>
 
-          <div className="menu-secondary-row">
-            <button className="btn btn--ghost" onClick={onToggleAimMode}>
-              Ngắm: <strong>{snapshot.aimMode === 'auto' ? 'Tự động' : 'Chuột'}</strong>
-            </button>
-            <button className="btn btn--ghost" onClick={onToggleMute}>
-              Âm thanh: <strong>{snapshot.muted ? 'Tắt' : 'Bật'}</strong>
-            </button>
-          </div>
-
-          <button className="btn btn--secondary btn--full" onClick={onRestart}>
-            Chơi lại từ đầu
+        <div className="end-links-row">
+          <button className="text-toggle" onClick={onRestart}>
+            ↻ Chơi lại từ đầu
           </button>
-          <button className="btn btn--subtle btn--full" onClick={onMenu}>
+          <span className="toggle-dot">·</span>
+          <button className="text-toggle" onClick={onMenu}>
             Về màn hình chính
           </button>
         </div>

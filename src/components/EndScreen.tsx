@@ -6,6 +6,8 @@ interface EndScreenProps {
   onRestart: () => void;
   onContinueEndless: () => void;
   onMenu: () => void;
+  onOpenShrine: () => void;
+  onOpenRecords: () => void;
 }
 
 export function EndScreen({
@@ -13,62 +15,80 @@ export function EndScreen({
   onRestart,
   onContinueEndless,
   onMenu,
+  onOpenShrine,
+  onOpenRecords,
 }: EndScreenProps) {
   const isVictory = snapshot.phase === 'victory';
 
   return (
-    <div className="overlay overlay--dim">
-      <div className={`dialog-card ${isVictory ? 'dialog-card--victory' : 'dialog-card--gameover'}`}>
-        <div className="dialog-eyebrow">
+    <div className="overlay overlay--open-scrim">
+      <div className="end-open">
+        <div
+          className={`end-eyebrow ${isVictory ? 'end-eyebrow--victory' : 'end-eyebrow--defeat'}`}
+        >
           {isVictory ? 'HOÀN THÀNH SỨ MỆNH' : 'HỆ THỐNG NGỪNG HOẠT ĐỘNG'}
         </div>
-        <h2 className="dialog-title">
+        <h2 className="end-title">
           {isVictory ? 'CHIẾN THẮNG!' : 'GAME OVER'}
         </h2>
 
         {snapshot.isNewRecord && (
-          <div className="new-record-badge">★ KỶ LỤC ĐIỂM MỚI</div>
+          <div className="new-record-line">★ KỶ LỤC ĐIỂM MỚI</div>
         )}
 
-        <div className="end-stats-grid">
-          <div className="end-stat">
+        {/* Open hairline-divided stats strip — no heavy 4 nested boxes */}
+        <div className="end-stats-strip">
+          <div className="end-stat-open">
             <span>Điểm số</span>
             <strong className="mono">{snapshot.score.toLocaleString()}</strong>
           </div>
-          <div className="end-stat">
+          <div className="end-stat-sep" />
+          <div className="end-stat-open">
             <span>Thời gian</span>
             <strong className="mono">{formatTime(snapshot.time)}</strong>
           </div>
-          <div className="end-stat">
+          <div className="end-stat-sep" />
+          <div className="end-stat-open">
             <span>Quái đã hạ</span>
             <strong className="mono">{snapshot.kills}</strong>
           </div>
-          <div className="end-stat">
-            <span>Cấp độ</span>
-            <strong className="mono">LV {snapshot.level}</strong>
+          <div className="end-stat-sep" />
+          <div className="end-stat-open">
+            <span>Mảnh Linh Hồn</span>
+            <strong className="mono end-shard-gain">
+              +{snapshot.lastRunShards.toLocaleString()} ◈
+            </strong>
           </div>
         </div>
 
         <div className="end-record-line">
-          Kỷ lục: <strong className="mono">{snapshot.highScore.toLocaleString()}</strong>
+          Tổng Mảnh Hồn: <strong className="mono">{snapshot.soulShards.toLocaleString()} ◈</strong>
           {' · '}
-          Tốt nhất: <strong className="mono">{formatTime(snapshot.bestTime)}</strong>
+          Kỷ lục: <strong className="mono">{snapshot.highScore.toLocaleString()}</strong>
         </div>
 
-        <div className="dialog-actions">
+        <div className="end-actions-row">
           {isVictory && (
-            <button
-              className="btn btn--endless btn--full"
-              onClick={onContinueEndless}
-            >
+            <button className="open-cta open-cta--endless" onClick={onContinueEndless}>
               TIẾP TỤC ENDLESS
             </button>
           )}
-          <button className="btn btn--primary btn--full" onClick={onRestart}>
+          <button className="open-cta open-cta--primary" onClick={onRestart}>
             <span>CHƠI LẠI</span>
             <kbd>Enter</kbd>
           </button>
-          <button className="btn btn--subtle btn--full" onClick={onMenu}>
+        </div>
+
+        <div className="end-links-row">
+          <button className="text-toggle" onClick={onOpenShrine}>
+            ◈ Vào Đền Cổ nâng cấp
+          </button>
+          <span className="toggle-dot">·</span>
+          <button className="text-toggle" onClick={onOpenRecords}>
+            Thành tích
+          </button>
+          <span className="toggle-dot">·</span>
+          <button className="text-toggle" onClick={onMenu}>
             Về màn hình chính
           </button>
         </div>

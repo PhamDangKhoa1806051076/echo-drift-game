@@ -57,7 +57,7 @@ export const UPGRADES: UpgradeDefinition[] = [
     id: 'echoPower',
     title: 'Dư Chấn Thời Gian',
     description: 'Sóng nổ từ Bóng Echo mở rộng bán kính và gây sát thương mạnh hơn.',
-    statLabel: '+35% Sát thương & +18% Phạm vi Echo',
+    statLabel: '+35% ST & +18% Phạm vi Echo',
     rarity: 'rare',
     maxLevel: 5,
     accent: '#6cc9b9',
@@ -86,7 +86,7 @@ export const UPGRADES: UpgradeDefinition[] = [
     id: 'moveSpeed',
     title: 'Bước Chân Gió',
     description: 'Tăng tốc độ di chuyển để luồn lách giữa bầy quái dễ dàng hơn.',
-    statLabel: '+12% Tốc độ & -10% Hồi chiêu Dash',
+    statLabel: '+12% Tốc chạy & -10% Hồi Dash',
     rarity: 'common',
     maxLevel: 5,
     accent: '#8fc98b',
@@ -124,6 +124,97 @@ export const UPGRADES: UpgradeDefinition[] = [
       p.xpMultiplier += 0.12;
     },
   },
+  {
+    id: 'critChance',
+    title: 'Ấn Chí Mạng',
+    description: 'Tăng tỉ lệ và uy lực đòn đánh bạo kích vàng rực.',
+    statLabel: '+14% Bạo kích & +25% ST Crit',
+    rarity: 'rare',
+    maxLevel: 4,
+    accent: '#f0b868',
+    icon: '✹',
+    apply: (p) => {
+      p.critChance = Math.min(0.85, p.critChance + 0.14);
+      p.critMultiplier += 0.25;
+    },
+  },
+  {
+    id: 'splashFire',
+    title: 'Hỏa Ấn Tro Tàn',
+    description: 'Mỗi phát bắn nổ lan sát thương nhỏ và thiêu đốt kẻ địch.',
+    statLabel: 'Nổ lan + Thiêu đốt 2s',
+    rarity: 'rare',
+    maxLevel: 3,
+    accent: '#e07a38',
+    icon: '🔥',
+    apply: (p) => {
+      p.splashRadius = Math.max(48, p.splashRadius + 24);
+      p.burnOnHit = Math.max(2.0, p.burnOnHit + 0.8);
+    },
+  },
+  {
+    id: 'skillHaste',
+    title: 'Khắc Chế Cổ Ngữ',
+    description: 'Rút ngắn thời gian hồi Kỹ Năng [F] và Echo Dash.',
+    statLabel: '-18% Hồi chiêu [F] & -8% Dash',
+    rarity: 'epic',
+    maxLevel: 3,
+    accent: '#b494e8',
+    icon: '⟳',
+    apply: (p) => {
+      p.skillMaxCooldown = Math.max(2.5, p.skillMaxCooldown * 0.82);
+      p.dashMaxCooldown = Math.max(0.8, p.dashMaxCooldown * 0.92);
+    },
+  },
+  // ── Synergy Evolutions (unlock automatically when prerequisites are met!) ──
+  {
+    id: 'evoChronoNova',
+    title: 'TIẾN HÓA: Siêu Tân Tinh Echo',
+    description: 'Cộng hưởng [Tam Phân Ảnh + Dư Chấn]: Khi Bóng Echo phát nổ sẽ bắn thêm vòng 8 tia đạn tỏa tròn.',
+    statLabel: 'Echo nổ phóng 8 tia Nova!',
+    rarity: 'evolution',
+    maxLevel: 1,
+    accent: '#f5d47a',
+    icon: '✺',
+    requires: { multiShot: 2, echoPower: 2 },
+    apply: (p) => {
+      p.echoNovaOnDetonate = true;
+      p.echoDamageMultiplier += 0.3;
+    },
+  },
+  {
+    id: 'evoSoulPiercer',
+    title: 'TIẾN HÓA: Xuyên Tâm Linh Hồn',
+    description: 'Cộng hưởng [Lưỡi Phong Ấn + Xuyên Giáp]: Bắn xuyên sâu hơn kèm tỉ lệ chí mạng cực cao.',
+    statLabel: '+2 Xuyên · +28% Crit · +25% ST',
+    rarity: 'evolution',
+    maxLevel: 1,
+    accent: '#f0947a',
+    icon: '❖',
+    requires: { damage: 2, pierce: 2 },
+    apply: (p) => {
+      p.pierce += 2;
+      p.critChance = Math.min(0.9, p.critChance + 0.28);
+      p.damage = Math.round(p.damage * 1.25);
+    },
+  },
+  {
+    id: 'evoTempestStride',
+    title: 'TIẾN HÓA: Bộ Pháp Bão Tố',
+    description: 'Cộng hưởng [Nhịp Đồng Hồ + Bước Chân Gió]: Tăng vọt tốc độ giao chiến và giảm hồi mọi kỹ năng.',
+    statLabel: '+25% Tốc bắn · +20% Chạy · -22% Hồi',
+    rarity: 'evolution',
+    maxLevel: 1,
+    accent: '#8ee0d1',
+    icon: '✧',
+    requires: { fireRate: 2, moveSpeed: 2 },
+    apply: (p) => {
+      p.fireRate *= 1.25;
+      p.speed *= 1.2;
+      p.dashMaxCooldown = Math.max(0.7, p.dashMaxCooldown * 0.78);
+      p.skillMaxCooldown = Math.max(2.2, p.skillMaxCooldown * 0.78);
+    },
+  },
 ];
 
 export const UPGRADE_MAP: Record<UpgradeId, UpgradeDefinition> = Object.fromEntries(
@@ -141,19 +232,48 @@ export function createInitialUpgradeLevels(): Record<UpgradeId, number> {
     moveSpeed: 0,
     maxHp: 0,
     magnet: 0,
+    critChance: 0,
+    splashFire: 0,
+    skillHaste: 0,
+    evoChronoNova: 0,
+    evoSoulPiercer: 0,
+    evoTempestStride: 0,
   };
+}
+
+function meetsRequirements(
+  def: UpgradeDefinition,
+  levels: Record<UpgradeId, number>
+): boolean {
+  if (!def.requires) return true;
+  for (const [reqId, reqLv] of Object.entries(def.requires)) {
+    if ((levels[reqId as UpgradeId] ?? 0) < (reqLv ?? 1)) {
+      return false;
+    }
+  }
+  return true;
 }
 
 export function rollUpgradeChoices(
   levels: Record<UpgradeId, number>,
   count = 3
 ): UpgradeChoice[] {
-  const pool = UPGRADES.filter((u) => levels[u.id] < u.maxLevel);
+  const pool = UPGRADES.filter(
+    (u) => levels[u.id] < u.maxLevel && meetsRequirements(u, levels)
+  );
   if (pool.length === 0) return [];
 
+  // Always prioritize newly unlocked Evolutions so players get rewarded for synergies!
   const weighted = pool.map((u) => ({
     u,
-    weight: u.rarity === 'common' ? 1.25 : u.rarity === 'rare' ? 1.0 : 0.72,
+    weight:
+      u.rarity === 'evolution'
+        ? 4.0
+        : u.rarity === 'common'
+          ? 1.25
+          : u.rarity === 'rare'
+            ? 1.0
+            : 0.78,
   }));
 
   const picked: UpgradeChoice[] = [];

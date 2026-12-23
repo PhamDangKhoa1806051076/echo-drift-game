@@ -1,5 +1,17 @@
-import { loadGameAssets } from './assets';
-import type { GameAssets, SpriteEntry } from './assets';
+import {
+  bakeGlow,
+  bakeShot,
+  bakeSprites,
+  bakeVignette,
+  createLayer,
+} from './assets';
+import type {
+  GameImages,
+  GameSprites,
+  ShotShape,
+  ShotSprite,
+  Sprite,
+} from './assets';
 import {
   ARENA_HEIGHT,
   ARENA_WIDTH,
@@ -7,14 +19,18 @@ import {
   ENEMY_ARCHETYPES,
 } from './constants';
 import type { RenderState } from './engine';
-import type { EchoClone, Enemy } from './types';
-
-interface RuinProp {
-  x: number;
-  y: number;
-  scale: number;
-  flip: boolean;
-}
+import { HERO_CLASS_MAP } from './meta';
+import type {
+  AttackFlare,
+  Corpse,
+  CourtyardPillar,
+  DungeonMapDefinition,
+  EchoClone,
+  Enemy,
+  HeroClassId,
+  Pickup,
+  QualityLevel,
+} from './types';
 
 interface Brazier {
   x: number;
@@ -32,35 +48,87 @@ interface AmbientMote {
   phase: number;
 }
 
+type DrawItem =
+  | { y: number; kind: 'pillar'; ref: CourtyardPillar }
+  | { y: number; kind: 'corpse'; ref: Corpse }
+  | { y: number; kind: 'echo'; ref: EchoClone }
+  | { y: number; kind: 'enemy'; ref: Enemy }
+  | { y: number; kind: 'player' };
+
+/** `scale` multiplies the screen's native pixel density. */
+const QUALITY: Record<
+  QualityLevel,
+  { scale: number; ambient: boolean; particles: number }
+> = {
+  high: { scale: 1, ambient: true, particles: 1 },
+  medium: { scale: 0.8, ambient: true, particles: 0.7 },
+  low: { scale: 0.6, ambient: false, particles: 0.45 },
+};
+
+const TAU = Math.PI * 2;
+/** The camera may look 80px past the arena wall, plus up to 20px of shake. */
+const FLOOR_MARGIN = 100;
+const BRAZIER_GLOW_RADIUS = 165;
+const HERO_GLOW_RADIUS = 195;
+const MAX_CACHED_TEXTS = 240;
+
+/** Weapon tip that lights up on each shot, relative to the sprite size. */
+const CAST_POINT: Record<HeroClassId, [number, number]> = {
+  ranger: [0.42, -0.46],
+  duelist: [0.43, -0.69],
+  warden: [0.26, -0.23],
+  pyro: [0.34, -0.54],
+  frost: [0.37, -0.47],
+  void: [0.42, -0.61],
+};
+
+/** Keeps a turning sprite from collapsing into a line mid-flip. */
+function flipScale(facing: number): number {
+  return Math.abs(facing) < 0.18 ? (facing >= 0 ? 0.18 : -0.18) : facing;
+}
+
 export class GameRenderer {
   private ctx: CanvasRenderingContext2D;
-  private assets: GameAssets;
-  private groundPattern: CanvasPattern | null = null;
-  private props: RuinProp[];
   private braziers: Brazier[];
   private motes: AmbientMote[];
   private animTime = 0;
-  private dpr = 1;
 
-  constructor(private canvas: HTMLCanvasElement) {
-    const context = canvas.getContext('2d');
+  private width = 1;
+  private height = 1;
+  private dpr = 0;
+  private quality = QUALITY.high;
+  /** Canvas pixels per world unit. */
+  private scale = 1;
+  private offsetX = 0;
+  private offsetY = 0;
+
+  // Pre-painted pictures, rebuilt only when their input changes
+  private sprites!: GameSprites;
+  private shots = new Map<string, ShotSprite>();
+  private texts = new Map<string, Sprite>();
+  private floor: CanvasRenderingContext2D | null = null;
+  private brazierGlow!: HTMLCanvasElement;
+  private sceneryMap: DungeonMapDefinition | null = null;
+  private vignette: HTMLCanvasElement | null = null;
+  private dangerVignette!: HTMLCanvasElement;
+  private overdriveVignette!: HTMLCanvasElement;
+  private heroGlow!: HTMLCanvasElement;
+  private castGlow!: HTMLCanvasElement;
+  private glowHero: HeroClassId | null = null;
+  private softLayer: CanvasRenderingContext2D | null = null;
+
+  /** `onRestored` runs after the graphics driver dropped every canvas. */
+  constructor(
+    private canvas: HTMLCanvasElement,
+    private images: GameImages,
+    private onRestored: () => void
+  ) {
+    const context = canvas.getContext('2d', { alpha: false });
     if (!context) {
       throw new Error('Could not acquire 2D canvas context');
     }
     this.ctx = context;
-    this.assets = loadGameAssets();
-
-    // Hand-placed atmospheric courtyard pillars (visual framing, non-blocking)
-    this.props = [
-      { x: 640, y: 470, scale: 0.92, flip: false },
-      { x: 1360, y: 470, scale: 0.95, flip: true },
-      { x: 640, y: 940, scale: 0.9, flip: true },
-      { x: 1360, y: 940, scale: 0.96, flip: false },
-      { x: 300, y: 310, scale: 1.05, flip: false },
-      { x: 1700, y: 310, scale: 1.02, flip: true },
-      { x: 310, y: 1120, scale: 1.0, flip: true },
-      { x: 1690, y: 1110, scale: 1.04, flip: false },
-    ];
+    canvas.addEventListener('contextrestored', this.restore);
 
     // Warm antique braziers casting amber light pools on the courtyard flagstones
     this.braziers = [
@@ -80,157 +148,154 @@ export class GameRenderer {
       vy: -8 - Math.random() * 14,
       size: 1.4 + Math.random() * 2.1,
       warm: i % 3 !== 0,
-      phase: Math.random() * Math.PI * 2,
+      phase: Math.random() * TAU,
     }));
   }
 
+  public get particleDensity(): number {
+    return this.quality.particles;
+  }
+
+  public setQuality(level: QualityLevel): void {
+    if (this.quality === QUALITY[level]) return;
+    this.quality = QUALITY[level];
+    this.resize(this.width, this.height);
+  }
+
   public resize(width: number, height: number): void {
-    this.dpr = Math.min(window.devicePixelRatio || 1, 2);
-    this.canvas.width = Math.floor(width * this.dpr);
-    this.canvas.height = Math.floor(height * this.dpr);
-    this.canvas.style.width = `${width}px`;
-    this.canvas.style.height = `${height}px`;
-    this.ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    this.width = width;
+    this.height = height;
+    this.scale = dpr * this.quality.scale;
+    this.canvas.width = Math.round(width * this.scale);
+    this.canvas.height = Math.round(height * this.scale);
+    this.vignette = null;
+    if (dpr !== this.dpr) {
+      this.dpr = dpr;
+      this.bake();
+    }
   }
 
-  public render(state: RenderState): void {
-    const ctx = this.ctx;
-    this.animTime = state.phase === 'menu' ? state.menuTime : state.time;
-    const { width, height, cameraX, cameraY, shakeX, shakeY } = state;
+  public destroy(): void {
+    this.canvas.removeEventListener('contextrestored', this.restore);
+  }
 
-    ctx.fillStyle = COLORS.bgDeep;
-    ctx.fillRect(0, 0, width, height);
+  /** Sleep or a driver reset empties the pictures too, so paint them again. */
+  private restore = (): void => {
+    this.bake();
+    this.onRestored();
+  };
 
-    ctx.save();
-    const offsetX = width / 2 - cameraX + shakeX;
-    const offsetY = height / 2 - cameraY + shakeY;
-    ctx.translate(offsetX, offsetY);
+  // ── Pre-painted pictures ─────────────────────────────────────────────────
 
-    this.drawCourtyardFloor(ctx, state);
-    this.drawBraziersBase(ctx);
-    this.drawShockwaves(ctx, state);
-    this.drawXpOrbs(ctx, state);
+  private bake(): void {
+    this.sprites = bakeSprites(this.images, this.dpr);
+    this.shots.clear();
+    this.texts.clear();
+    this.floor = null;
+    this.softLayer = null;
+    this.sceneryMap = null;
+    this.glowHero = null;
+    this.vignette = null;
+  }
 
-    // Draw Echo floor rings before characters so characters stand on top
-    for (const echo of state.echos) {
-      this.drawEchoGroundRing(ctx, echo);
+  private prepareScene(state: RenderState): void {
+    const { map } = state;
+    if (this.sceneryMap !== map) {
+      this.sceneryMap = map;
+      this.vignette = null;
+      this.bakeFloor(map);
+      this.brazierGlow = bakeGlow(BRAZIER_GLOW_RADIUS, [
+        [0, map.brazierColor],
+        [
+          0.45,
+          map.id === 'crypt'
+            ? 'rgba(62, 130, 178, 0.11)'
+            : 'rgba(196, 102, 42, 0.11)',
+        ],
+        [1, 'rgba(0, 0, 0, 0)'],
+      ]);
     }
 
-    // Y-sorted 2.5D entities (pillars, player, echoes, enemies) for crisp depth!
-    const drawables: Array<{ y: number; draw: () => void }> = [];
-
-    for (const prop of this.props) {
-      drawables.push({
-        y: prop.y,
-        draw: () => this.drawPillar(ctx, prop),
-      });
+    if (!this.vignette) {
+      const { width: w, height: h } = this;
+      this.vignette = bakeVignette(
+        w, h, 0.34, 0.74, 'rgba(12, 14, 18, 0)', map.vignetteColor
+      );
+      this.dangerVignette = bakeVignette(
+        w, h, 0.25, 0.66, 'rgba(180, 48, 48, 0)', 'rgb(165, 38, 38)'
+      );
+      this.overdriveVignette = bakeVignette(
+        w, h, 0.34, 0.7, 'rgba(240, 201, 122, 0)', 'rgba(216, 169, 85, 0.2)'
+      );
     }
 
-    for (const echo of state.echos) {
-      drawables.push({
-        y: echo.y + 8,
-        draw: () => this.drawEchoSprite(ctx, echo),
-      });
+    const heroId = state.player.classId;
+    if (this.glowHero !== heroId) {
+      this.glowHero = heroId;
+      const { accent } = HERO_CLASS_MAP[heroId];
+      this.heroGlow = bakeGlow(HERO_GLOW_RADIUS, [
+        [0, `${accent}2b`],
+        [0.55, `${accent}10`],
+        [1, `${accent}00`],
+      ]);
+      this.castGlow = bakeGlow(48, [
+        [0, `${accent}d0`],
+        [0.4, `${accent}66`],
+        [1, `${accent}00`],
+      ]);
     }
+  }
 
-    for (const e of state.enemies) {
-      drawables.push({
-        y: e.y + e.radius * 0.55,
-        draw: () => this.drawEnemy(ctx, e),
-      });
-    }
-
-    drawables.push({
-      y: state.player.y + state.player.radius * 0.55,
-      draw: () => this.drawPlayer(ctx, state),
-    });
-
-    drawables.sort((a, b) => a.y - b.y);
-    for (const d of drawables) d.draw();
-
-    this.drawProjectiles(ctx, state);
-    this.drawParticles(ctx, state);
-    this.drawAmbientMotes(ctx);
-    this.drawFloatingTexts(ctx, state);
-
-    if (
-      state.phase === 'playing' &&
-      state.aimMode === 'mouse' &&
-      state.mouseActive
-    ) {
-      this.drawReticle(ctx, state.mouseWorldX, state.mouseWorldY);
-    }
-
-    ctx.restore();
-
-    // Warm-dark atmospheric edge vignette
-    const vignette = ctx.createRadialGradient(
-      width / 2,
-      height / 2,
-      Math.min(width, height) * 0.34,
-      width / 2,
-      height / 2,
-      Math.max(width, height) * 0.74
+  /** Everything on the ground that never moves, flattened into one picture. */
+  private bakeFloor(map: DungeonMapDefinition): void {
+    this.floor ??= createLayer(
+      ARENA_WIDTH + FLOOR_MARGIN * 2,
+      ARENA_HEIGHT + FLOOR_MARGIN * 2,
+      true
     );
-    vignette.addColorStop(0, 'rgba(12, 14, 18, 0)');
-    vignette.addColorStop(1, 'rgba(8, 9, 12, 0.68)');
-    ctx.fillStyle = vignette;
-    ctx.fillRect(0, 0, width, height);
+    const ctx = this.floor;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.fillStyle = COLORS.bgDeep;
+    ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+    ctx.translate(FLOOR_MARGIN, FLOOR_MARGIN);
 
-    // Subtle crimson hurt vignette when HP < 30%
-    if (state.lowHpPulse > 0.01) {
-      const danger = ctx.createRadialGradient(
-        width / 2,
-        height / 2,
-        Math.min(width, height) * 0.25,
-        width / 2,
-        height / 2,
-        Math.max(width, height) * 0.66
-      );
-      danger.addColorStop(0, 'rgba(180, 48, 48, 0)');
-      danger.addColorStop(
-        1,
-        `rgba(165, 38, 38, ${(state.lowHpPulse * 0.45).toFixed(3)})`
-      );
-      ctx.fillStyle = danger;
-      ctx.fillRect(0, 0, width, height);
-    }
-  }
-
-  private drawCourtyardFloor(
-    ctx: CanvasRenderingContext2D,
-    state: RenderState
-  ): void {
     // Seamless hand-painted stone courtyard texture
-    if (this.assets.groundLoaded) {
-      if (!this.groundPattern) {
-        this.groundPattern = ctx.createPattern(this.assets.ground, 'repeat');
-      }
-      if (this.groundPattern) {
-        ctx.fillStyle = this.groundPattern;
-        ctx.fillRect(0, 0, ARENA_WIDTH, ARENA_HEIGHT);
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, 0, ARENA_WIDTH, ARENA_HEIGHT);
+    ctx.clip();
+    const { ground } = this.images;
+    if (ground.naturalWidth > 0) {
+      for (let y = 0; y < ARENA_HEIGHT; y += ground.naturalHeight) {
+        for (let x = 0; x < ARENA_WIDTH; x += ground.naturalWidth) {
+          ctx.drawImage(ground, x, y);
+        }
       }
     } else {
       ctx.fillStyle = COLORS.bg;
       ctx.fillRect(0, 0, ARENA_WIDTH, ARENA_HEIGHT);
     }
 
+    // Biome atmospheric tint (Frost Crypt blue / Sunken Forge ember / Ashen Ruins slate)
+    ctx.fillStyle = map.floorTint;
+    ctx.fillRect(0, 0, ARENA_WIDTH, ARENA_HEIGHT);
+    ctx.restore();
+
     // Center antique carved brass-stone medallion (storytelling landmark!)
-    const cx = ARENA_WIDTH / 2;
-    const cy = ARENA_HEIGHT / 2;
     ctx.save();
-    ctx.translate(cx, cy);
+    ctx.translate(ARENA_WIDTH / 2, ARENA_HEIGHT / 2);
     ctx.strokeStyle = 'rgba(201, 160, 84, 0.26)';
     ctx.lineWidth = 3;
     ctx.beginPath();
-    ctx.arc(0, 0, 150, 0, Math.PI * 2);
+    ctx.arc(0, 0, 150, 0, TAU);
     ctx.stroke();
 
     ctx.strokeStyle = 'rgba(108, 201, 185, 0.16)';
     ctx.lineWidth = 1.5;
     ctx.setLineDash([16, 12]);
     ctx.beginPath();
-    ctx.arc(0, 0, 124, 0, Math.PI * 2);
+    ctx.arc(0, 0, 124, 0, TAU);
     ctx.stroke();
     ctx.setLineDash([]);
 
@@ -238,7 +303,7 @@ export class GameRenderer {
     ctx.strokeStyle = 'rgba(201, 160, 84, 0.22)';
     ctx.lineWidth = 2;
     for (let i = 0; i < 8; i++) {
-      const a = (Math.PI * 2 * i) / 8;
+      const a = (TAU * i) / 8;
       ctx.beginPath();
       ctx.moveTo(Math.cos(a) * 136, Math.sin(a) * 136);
       ctx.lineTo(Math.cos(a) * 164, Math.sin(a) * 164);
@@ -246,154 +311,381 @@ export class GameRenderer {
     }
     ctx.restore();
 
-    // Subtle soft jade lantern glow around hero
-    const playerGlow = ctx.createRadialGradient(
-      state.player.x,
-      state.player.y,
-      12,
-      state.player.x,
-      state.player.y,
-      195
-    );
-    playerGlow.addColorStop(0, 'rgba(110, 210, 194, 0.14)');
-    playerGlow.addColorStop(0.55, 'rgba(94, 185, 170, 0.05)');
-    playerGlow.addColorStop(1, 'rgba(0, 0, 0, 0)');
-    ctx.fillStyle = playerGlow;
-    ctx.fillRect(state.player.x - 210, state.player.y - 210, 420, 420);
-
     // Carved weathered stone outer border wall (tactile, no neon laser!)
-    ctx.save();
     ctx.strokeStyle = 'rgba(18, 20, 24, 0.9)';
     ctx.lineWidth = 18;
     ctx.strokeRect(0, 0, ARENA_WIDTH, ARENA_HEIGHT);
-
-    ctx.strokeStyle = 'rgba(184, 146, 77, 0.55)';
+    ctx.strokeStyle = map.borderColor;
     ctx.lineWidth = 3;
     ctx.strokeRect(8, 8, ARENA_WIDTH - 16, ARENA_HEIGHT - 16);
-
     ctx.strokeStyle = 'rgba(120, 102, 74, 0.35)';
     ctx.lineWidth = 1.5;
     ctx.strokeRect(18, 18, ARENA_WIDTH - 36, ARENA_HEIGHT - 36);
-    ctx.restore();
-  }
 
-  private drawBraziersBase(ctx: CanvasRenderingContext2D): void {
-    const t = this.animTime;
+    // Brazier bowls (their flames are animated on top)
     for (const b of this.braziers) {
-      const flicker = 0.88 + 0.12 * Math.sin(t * 7.2 + b.phase);
-      const glowR = 165 * flicker;
-
-      // Warm amber firelight pool on stone
-      const pool = ctx.createRadialGradient(b.x, b.y, 4, b.x, b.y, glowR);
-      pool.addColorStop(0, 'rgba(232, 134, 52, 0.28)');
-      pool.addColorStop(0.45, 'rgba(196, 102, 42, 0.11)');
-      pool.addColorStop(1, 'rgba(0, 0, 0, 0)');
-      ctx.fillStyle = pool;
-      ctx.fillRect(b.x - glowR, b.y - glowR, glowR * 2, glowR * 2);
-
-      // Antique brass brazier dish
-      ctx.save();
-      ctx.translate(b.x, b.y);
       ctx.fillStyle = 'rgba(0, 0, 0, 0.38)';
       ctx.beginPath();
-      ctx.ellipse(0, 8, 15, 8, 0, 0, Math.PI * 2);
+      ctx.ellipse(b.x, b.y + 8, 15, 8, 0, 0, TAU);
       ctx.fill();
-
       ctx.fillStyle = '#332d28';
-      ctx.strokeStyle = '#9c7d46';
+      ctx.strokeStyle = map.id === 'crypt' ? '#6ba3c4' : '#9c7d46';
       ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.ellipse(0, 0, 12, 8, 0, 0, Math.PI * 2);
+      ctx.ellipse(b.x, b.y, 12, 8, 0, 0, TAU);
       ctx.fill();
       ctx.stroke();
-
-      // Flickering flame core
-      const fH = 9 + Math.sin(t * 11 + b.phase) * 2.5;
-      ctx.fillStyle = '#e07a38';
-      ctx.beginPath();
-      ctx.moveTo(-6, -1);
-      ctx.quadraticCurveTo(0, -fH - 5, 6, -1);
-      ctx.closePath();
-      ctx.fill();
-
-      ctx.fillStyle = '#f5d287';
-      ctx.beginPath();
-      ctx.arc(0, -3, 3.6 * flicker, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
     }
-  }
 
-  private drawPillar(ctx: CanvasRenderingContext2D, prop: RuinProp): void {
-    const entry = this.assets.pillar;
-    const h = 112 * prop.scale;
-    const w = entry.loaded
-      ? (entry.img.naturalWidth / Math.max(1, entry.img.naturalHeight)) * h
-      : 72 * prop.scale;
-
-    // Grounded contact shadow
-    ctx.save();
+    // Pillar contact shadows
+    const { pillar } = this.sprites;
     ctx.fillStyle = 'rgba(5, 7, 10, 0.42)';
-    ctx.beginPath();
-    ctx.ellipse(prop.x, prop.y + 6, w * 0.46, 16 * prop.scale, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-
-    if (!entry.loaded) return;
-
-    ctx.save();
-    ctx.translate(prop.x, prop.y + 12);
-    if (prop.flip) ctx.scale(-1, 1);
-    ctx.drawImage(entry.img, -w / 2, -h, w, h);
-    ctx.restore();
-  }
-
-  private drawXpOrbs(ctx: CanvasRenderingContext2D, state: RenderState): void {
-    for (const orb of state.xpOrbs) {
-      const bob = Math.sin(orb.bobOffset) * 2.2;
-      const isLarge = orb.value >= 25;
-      const r = orb.radius + (isLarge ? 1.5 : 0.8);
-
-      // Soft ground glow
-      ctx.save();
-      ctx.fillStyle = isLarge
-        ? 'rgba(232, 185, 84, 0.24)'
-        : 'rgba(108, 201, 185, 0.22)';
+    for (const p of map.pillars) {
       ctx.beginPath();
-      ctx.arc(orb.x, orb.y + bob, r * 2.1, 0, Math.PI * 2);
+      ctx.ellipse(p.x, p.y + 6, pillar.w * p.scale * 0.46, 16 * p.scale, 0, 0, TAU);
       ctx.fill();
-
-      // Faceted crystal shard
-      ctx.translate(orb.x, orb.y + bob);
-      ctx.fillStyle = isLarge ? '#e8b954' : '#6cc9b9';
-      ctx.strokeStyle = '#1b2024';
-      ctx.lineWidth = 1.4;
-      ctx.beginPath();
-      ctx.moveTo(0, -r * 1.25);
-      ctx.lineTo(r * 0.9, 0);
-      ctx.lineTo(0, r * 1.25);
-      ctx.lineTo(-r * 0.9, 0);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-
-      ctx.fillStyle = '#f8f2e4';
-      ctx.beginPath();
-      ctx.arc(-r * 0.2, -r * 0.25, r * 0.28, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
     }
   }
 
-  private drawShockwaves(ctx: CanvasRenderingContext2D, state: RenderState): void {
+  private shot(shape: ShotShape, color: string): ShotSprite {
+    const key = shape + color;
+    let sprite = this.shots.get(key);
+    if (!sprite) {
+      sprite = bakeShot(shape, color, this.dpr);
+      this.shots.set(key, sprite);
+    }
+    return sprite;
+  }
+
+  private text(text: string, color: string, size: number): Sprite {
+    const key = `${size}${color}${text}`;
+    let sprite = this.texts.get(key);
+    if (!sprite) {
+      const font = `700 ${size}px "JetBrains Mono", monospace`;
+      this.ctx.font = font;
+      const w = this.ctx.measureText(text).width + 8;
+      const h = size * 1.4 + 6;
+      const layer = createLayer(w * this.dpr, h * this.dpr);
+      layer.scale(this.dpr, this.dpr);
+      layer.font = font;
+      layer.textAlign = 'center';
+      layer.textBaseline = 'middle';
+      layer.lineJoin = 'round';
+      layer.strokeStyle = 'rgba(12, 14, 18, 0.9)';
+      layer.lineWidth = 3;
+      layer.strokeText(text, w / 2, h / 2);
+      layer.fillStyle = color;
+      layer.fillText(text, w / 2, h / 2);
+      sprite = { image: layer.canvas, w, h };
+      if (this.texts.size >= MAX_CACHED_TEXTS) {
+        this.texts.delete(this.texts.keys().next().value!);
+      }
+      this.texts.set(key, sprite);
+    }
+    return sprite;
+  }
+
+  // ── Coordinate helpers ───────────────────────────────────────────────────
+
+  private toScreen(): void {
+    this.ctx.setTransform(this.scale, 0, 0, this.scale, 0, 0);
+  }
+
+  private toWorld(): void {
+    const s = this.scale;
+    this.ctx.setTransform(s, 0, 0, s, this.offsetX * s, this.offsetY * s);
+  }
+
+  /** Origin at a world position, optionally rotated and scaled. */
+  private place(
+    x: number,
+    y: number,
+    rotation = 0,
+    scaleX = 1,
+    scaleY = 1
+  ): void {
+    const s = this.scale;
+    const cos = Math.cos(rotation) * s;
+    const sin = Math.sin(rotation) * s;
+    this.ctx.setTransform(
+      cos * scaleX,
+      sin * scaleX,
+      -sin * scaleY,
+      cos * scaleY,
+      (x + this.offsetX) * s,
+      (y + this.offsetY) * s
+    );
+  }
+
+  private inView(x: number, y: number, radius: number): boolean {
+    const sx = x + this.offsetX;
+    const sy = y + this.offsetY;
+    return (
+      sx > -radius &&
+      sy > -radius &&
+      sx < this.width + radius &&
+      sy < this.height + radius
+    );
+  }
+
+  // ── Frame ────────────────────────────────────────────────────────────────
+
+  /** `soften` blurs the finished picture, for a still scene behind a menu. */
+  public render(state: RenderState, soften = false): void {
+    const { ctx, width, height } = this;
+    this.animTime = state.phase === 'menu' ? state.menuTime : state.time;
+    this.offsetX = width / 2 - state.cameraX + state.shakeX;
+    this.offsetY = height / 2 - state.cameraY + state.shakeY;
+    this.prepareScene(state);
+
+    const floorSpanX = ARENA_WIDTH + FLOOR_MARGIN * 2 - 40;
+    const floorSpanY = ARENA_HEIGHT + FLOOR_MARGIN * 2 - 40;
+    if (width > floorSpanX || height > floorSpanY) {
+      this.toScreen();
+      ctx.fillStyle = COLORS.bgDeep;
+      ctx.fillRect(0, 0, width, height);
+    }
+
+    this.toWorld();
+    ctx.drawImage(this.floor!.canvas, -FLOOR_MARGIN, -FLOOR_MARGIN);
+    this.drawBraziers(state);
+    if (this.quality.ambient) {
+      ctx.drawImage(
+        this.heroGlow,
+        state.player.x - HERO_GLOW_RADIUS,
+        state.player.y - HERO_GLOW_RADIUS,
+        HERO_GLOW_RADIUS * 2,
+        HERO_GLOW_RADIUS * 2
+      );
+    }
+    this.drawShockwaves(state);
+    this.drawXpOrbs(state);
+    for (const pk of state.pickups) this.drawPickup(pk);
+
+    // Rings and shadows lie flat on the floor, underneath every character
+    for (const echo of state.echos) this.drawEchoGroundRing(echo);
+    for (const fl of state.flares) {
+      if (fl.kind === 'stomp' || fl.kind === 'frost') this.drawFlare(fl);
+    }
+    for (const e of state.enemies) this.drawEnemyGround(e);
+    this.drawPlayerGround(state);
+
+    this.drawCharacters(state);
+
+    this.drawProjectiles(state);
+    for (const fl of state.flares) {
+      if (fl.kind !== 'stomp' && fl.kind !== 'frost') this.drawFlare(fl);
+    }
+    this.drawParticles(state);
+    if (this.quality.ambient) this.drawAmbientMotes(state);
+    this.drawFloatingTexts(state);
+    if (
+      state.phase === 'playing' &&
+      state.aimMode === 'mouse' &&
+      state.mouseActive
+    ) {
+      this.drawReticle(state.mouseWorldX, state.mouseWorldY);
+    }
+
+    this.toScreen();
+    // Warm/cool atmospheric edge vignette per biome
+    ctx.drawImage(this.vignette!, 0, 0, width, height);
+    // Subtle crimson hurt vignette when HP < 30%
+    if (state.lowHpPulse > 0.01) {
+      ctx.globalAlpha = state.lowHpPulse * 0.45;
+      ctx.drawImage(this.dangerVignette, 0, 0, width, height);
+      ctx.globalAlpha = 1;
+    }
+    // Warm golden edge aura during Chrono Overdrive
+    if (state.overdriveActive) {
+      ctx.drawImage(this.overdriveVignette, 0, 0, width, height);
+    }
+    if (state.phase === 'playing') this.drawOffscreenBossIndicator(state);
+    if (soften) this.soften();
+  }
+
+  /** Shrinks the frame and stretches it back: a blur that costs one frame. */
+  private soften(): void {
+    const { ctx, width, height } = this;
+    const w = Math.ceil(width / 8);
+    const h = Math.ceil(height / 8);
+    if (this.softLayer?.canvas.width !== w || this.softLayer.canvas.height !== h) {
+      this.softLayer = createLayer(w, h, true);
+      this.softLayer.imageSmoothingQuality = 'medium';
+    }
+    this.softLayer.drawImage(this.canvas, 0, 0, w, h);
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(this.softLayer.canvas, 0, 0, width, height);
+    ctx.imageSmoothingQuality = 'low';
+  }
+
+  /** Y-sorted 2.5D pillars, corpses, player, echoes and enemies for crisp depth. */
+  private drawCharacters(state: RenderState): void {
+    const items: DrawItem[] = [
+      { y: state.player.y + state.player.radius * 0.55, kind: 'player' },
+    ];
+    for (const ref of state.map.pillars) {
+      if (this.inView(ref.x, ref.y - 50, 90)) items.push({ y: ref.y, kind: 'pillar', ref });
+    }
+    for (const ref of state.corpses) {
+      if (this.inView(ref.x, ref.y, 130)) {
+        items.push({ y: ref.y + ref.radius * 0.4, kind: 'corpse', ref });
+      }
+    }
+    for (const ref of state.echos) items.push({ y: ref.y + 8, kind: 'echo', ref });
+    for (const ref of state.enemies) {
+      if (this.inView(ref.x, ref.y, 130)) {
+        items.push({ y: ref.y + ref.radius * 0.55, kind: 'enemy', ref });
+      }
+    }
+
+    items.sort((a, b) => a.y - b.y);
+    for (const item of items) {
+      if (item.kind === 'enemy') this.drawEnemy(item.ref);
+      else if (item.kind === 'corpse') this.drawCorpse(item.ref);
+      else if (item.kind === 'pillar') this.drawPillar(item.ref);
+      else if (item.kind === 'echo') this.drawEcho(item.ref, state.player.classId);
+      else this.drawPlayer(state);
+    }
+    this.ctx.globalAlpha = 1;
+    this.toWorld();
+  }
+
+  private drawBraziers(state: RenderState): void {
+    const { ctx } = this;
+    const t = this.animTime;
+    const isCrypt = state.map.id === 'crypt';
+    for (const b of this.braziers) {
+      if (!this.inView(b.x, b.y, BRAZIER_GLOW_RADIUS)) continue;
+      const flicker = 0.88 + 0.12 * Math.sin(t * 7.2 + b.phase);
+      const glowR = BRAZIER_GLOW_RADIUS * flicker;
+      ctx.drawImage(this.brazierGlow, b.x - glowR, b.y - glowR, glowR * 2, glowR * 2);
+
+      const flame = 9 + Math.sin(t * 11 + b.phase) * 2.5;
+      ctx.fillStyle = isCrypt ? '#69b8e6' : '#e07a38';
+      ctx.beginPath();
+      ctx.moveTo(b.x - 6, b.y - 1);
+      ctx.quadraticCurveTo(b.x, b.y - flame - 5, b.x + 6, b.y - 1);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = isCrypt ? '#e3f5ff' : '#f5d287';
+      ctx.beginPath();
+      ctx.arc(b.x, b.y - 3, 3.6 * flicker, 0, TAU);
+      ctx.fill();
+    }
+  }
+
+  private drawPillar(prop: CourtyardPillar): void {
+    const { image, w, h } = this.sprites.pillar;
+    this.place(prop.x, prop.y + 12, 0, prop.flip ? -prop.scale : prop.scale, prop.scale);
+    this.ctx.globalAlpha = 1;
+    this.ctx.drawImage(image, -w / 2, -h, w, h);
+  }
+
+  private drawXpOrbs(state: RenderState): void {
+    const { xpSmall, xpLarge } = this.sprites;
+    for (const orb of state.xpOrbs) {
+      if (!this.inView(orb.x, orb.y, 24)) continue;
+      const { image, w, h } = orb.value >= 25 ? xpLarge : xpSmall;
+      const bob = Math.sin(orb.bobOffset) * 2.2;
+      this.ctx.drawImage(image, orb.x - w / 2, orb.y + bob - h / 2, w, h);
+    }
+  }
+
+  private drawPickup(pk: Pickup): void {
+    const blink = pk.life < 4 && Math.floor(this.animTime * 10) % 2 === 0;
+    if (blink || !this.inView(pk.x, pk.y, 40)) return;
+    const { ctx } = this;
+    const x = pk.x;
+    const y = pk.y + Math.sin(pk.bobOffset) * 3.5;
+
+    const palette =
+      pk.kind === 'heal'
+        ? { main: '#d96f66', glow: 'rgba(217, 111, 102, 0.34)', glyph: '✚' }
+        : pk.kind === 'magnet'
+          ? { main: '#e8b954', glow: 'rgba(232, 185, 84, 0.34)', glyph: '◎' }
+          : { main: '#66c4b5', glow: 'rgba(102, 196, 181, 0.34)', glyph: '◈' };
+
+    // Warm halo pulse
+    ctx.fillStyle = palette.glow;
+    ctx.beginPath();
+    ctx.arc(x, y, pk.radius + 9 + Math.sin(pk.bobOffset * 1.4) * 2.5, 0, TAU);
+    ctx.fill();
+
+    // Ornate medallion
+    ctx.fillStyle = '#1b1c1f';
+    ctx.strokeStyle = palette.main;
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.arc(x, y, pk.radius, 0, TAU);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = palette.main;
+    ctx.font = '700 13px "Inter", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(palette.glyph, x, y + 1);
+  }
+
+  private drawOffscreenBossIndicator(state: RenderState): void {
+    const boss = state.enemies.find(
+      (e) => e.kind === 'boss' || e.kind === 'miniboss'
+    );
+    if (!boss) return;
+    const { ctx, width, height } = this;
+
+    const sx = boss.x - state.cameraX + width / 2;
+    const sy = boss.y - state.cameraY + height / 2;
+    const pad = 42;
+    if (sx >= pad && sx <= width - pad && sy >= pad && sy <= height - pad) {
+      return;
+    }
+
+    const cx = width / 2;
+    const cy = height / 2;
+    const angle = Math.atan2(sy - cy, sx - cx);
+    const cos = Math.cos(angle);
+    const sin = Math.sin(angle);
+    const tx = Math.abs(cos) > 0.001 ? (cx - pad) / Math.abs(cos) : 9999;
+    const ty = Math.abs(sin) > 0.001 ? (cy - pad) / Math.abs(sin) : 9999;
+    const t = Math.min(tx, ty);
+    const ix = cx + cos * t;
+    const iy = cy + sin * t;
+    const distMeters = Math.round(
+      Math.hypot(boss.x - state.player.x, boss.y - state.player.y) / 18
+    );
+
+    ctx.save();
+    ctx.translate(ix, iy);
+    ctx.rotate(angle);
+    ctx.fillStyle = boss.kind === 'boss' ? '#c9564e' : '#d98643';
+    ctx.strokeStyle = '#f2ead8';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(15, 0);
+    ctx.lineTo(-10, -10);
+    ctx.lineTo(-5, 0);
+    ctx.lineTo(-10, 10);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+
+    const label = this.text(`${distMeters}m`, '#f0d08a', 10.5);
+    ctx.drawImage(label.image, ix - label.w / 2, iy + 16, label.w, label.h);
+  }
+
+  private drawShockwaves(state: RenderState): void {
+    const { ctx } = this;
     for (const s of state.shockwaves) {
+      if (!this.inView(s.x, s.y, s.radius + 8)) continue;
       const alpha = Math.max(0, s.life / s.maxLife);
-      ctx.save();
       ctx.globalAlpha = alpha * 0.85;
       ctx.strokeStyle = s.color;
       ctx.lineWidth = s.lineWidth * (0.45 + alpha * 0.55);
       ctx.beginPath();
-      ctx.arc(s.x, s.y, s.radius, 0, Math.PI * 2);
+      ctx.arc(s.x, s.y, s.radius, 0, TAU);
       ctx.stroke();
 
       // Subtle inner brass ring
@@ -401,102 +693,122 @@ export class GameRenderer {
       ctx.strokeStyle = '#f0d8a8';
       ctx.lineWidth = 1.5;
       ctx.beginPath();
-      ctx.arc(s.x, s.y, Math.max(4, s.radius * 0.92), 0, Math.PI * 2);
+      ctx.arc(s.x, s.y, Math.max(4, s.radius * 0.92), 0, TAU);
       ctx.stroke();
-      ctx.restore();
     }
+    ctx.globalAlpha = 1;
   }
 
-  private drawEchoGroundRing(ctx: CanvasRenderingContext2D, echo: EchoClone): void {
+  private drawEchoGroundRing(echo: EchoClone): void {
+    if (!this.inView(echo.x, echo.y, echo.radius + 4)) return;
+    const { ctx } = this;
     const progress = 1 - Math.max(0, echo.timer / echo.duration);
-    ctx.save();
-    ctx.translate(echo.x, echo.y);
 
     // Expanding muted jade-parchment blast fill
     const fillRadius = echo.radius * (0.16 + 0.84 * Math.pow(progress, 1.35));
-    ctx.fillStyle = `rgba(94, 199, 183, ${(0.07 + progress * 0.14).toFixed(3)})`;
+    ctx.fillStyle = '#5ec7b7';
+    ctx.globalAlpha = 0.07 + progress * 0.14;
     ctx.beginPath();
-    ctx.arc(0, 0, fillRadius, 0, Math.PI * 2);
+    ctx.arc(echo.x, echo.y, fillRadius, 0, TAU);
     ctx.fill();
 
     // Dashed antique-brass outer rune boundary
-    ctx.strokeStyle = `rgba(216, 178, 108, ${(0.35 + progress * 0.48).toFixed(3)})`;
+    ctx.strokeStyle = '#d8b26c';
+    ctx.globalAlpha = 0.35 + progress * 0.48;
     ctx.lineWidth = 1.8;
     ctx.setLineDash([10, 8]);
     ctx.beginPath();
-    ctx.arc(0, 0, echo.radius, 0, Math.PI * 2);
+    ctx.arc(echo.x, echo.y, echo.radius, 0, TAU);
     ctx.stroke();
     ctx.setLineDash([]);
 
     // Rotating arcane tick arc
+    ctx.globalAlpha = 1;
     ctx.strokeStyle = '#8ee0d1';
     ctx.lineWidth = 3;
     ctx.beginPath();
-    ctx.arc(
-      0,
-      0,
-      30,
-      -Math.PI / 2,
-      -Math.PI / 2 + Math.PI * 2 * progress
-    );
+    ctx.arc(echo.x, echo.y, 30, -Math.PI / 2, -Math.PI / 2 + TAU * progress);
     ctx.stroke();
-    ctx.restore();
   }
 
-  private drawEchoSprite(ctx: CanvasRenderingContext2D, echo: EchoClone): void {
+  private drawEcho(echo: EchoClone, heroId: HeroClassId): void {
+    const { ctx } = this;
+    const { echo: image, w, h } = this.sprites.heroes[heroId];
     const progress = 1 - Math.max(0, echo.timer / echo.duration);
-    const entry = this.assets.playerEcho;
-    const h = 68;
-    const w = entry.loaded
-      ? (entry.img.naturalWidth / Math.max(1, entry.img.naturalHeight)) * h
-      : 54;
     const facing = Math.cos(echo.angle) < -0.15 ? -1 : 1;
-    const pulse = 1 + Math.sin(progress * Math.PI * 6) * 0.05;
+    // Materialize pop-in on spawn + escalating tremble before detonation
+    const spawnPop =
+      echo.spawnAge < 0.18
+        ? 0.45 + 0.65 * Math.sin((echo.spawnAge / 0.18) * (Math.PI / 2))
+        : 1;
+    const tremble =
+      echo.timer < 0.4
+        ? Math.sin(this.animTime * 48) * (0.4 - echo.timer) * 8
+        : 0;
+    const castBoost = 1 + echo.castFlash * 0.16;
+    const pulse =
+      spawnPop * castBoost * (1 + Math.sin(progress * Math.PI * 6) * 0.045);
 
-    ctx.save();
-    ctx.translate(echo.x, echo.y + 8);
-    ctx.globalAlpha = 0.72 + Math.sin(progress * Math.PI * 10) * 0.16;
-    ctx.scale(facing * pulse, pulse);
-    if (entry.loaded) {
-      ctx.drawImage(entry.img, -w / 2, -h + 6, w, h);
-    }
-    ctx.restore();
+    this.place(
+      echo.x + tremble,
+      echo.y + 8 - Math.sin(progress * Math.PI * 5) * 3,
+      0,
+      facing * pulse,
+      pulse
+    );
+    ctx.globalAlpha = Math.min(
+      1,
+      (0.68 + Math.sin(progress * Math.PI * 10) * 0.18 + echo.castFlash * 0.25) *
+        spawnPop
+    );
+    ctx.drawImage(image, -w / 2, -h + 6, w, h);
   }
 
-  private drawPlayer(ctx: CanvasRenderingContext2D, state: RenderState): void {
-    const p = state.player;
-    const moving = Math.hypot(p.vx, p.vy) > 15;
-    const bob = moving ? Math.abs(Math.sin(this.animTime * 12)) * 4.5 : Math.sin(this.animTime * 3.4) * 2;
-    const tilt = moving ? Math.sin(this.animTime * 12) * 0.055 : 0;
-    const facing = Math.cos(p.angle) < -0.12 ? -1 : 1;
+  private drawShadow(x: number, y: number, rx: number, ry: number, alpha: number): void {
+    this.ctx.globalAlpha = alpha;
+    this.ctx.drawImage(this.sprites.shadow, x - rx, y - ry, rx * 2, ry * 2);
+  }
 
-    const entry = this.assets.player;
-    const h = 72;
-    const w = entry.loaded
-      ? (entry.img.naturalWidth / Math.max(1, entry.img.naturalHeight)) * h
-      : 56;
-
-    // Dash afterimage silhouettes
-    for (const t of p.trail) {
-      const a = Math.max(0, t.life / t.maxLife);
-      const tFacing = Math.cos(t.angle) < -0.12 ? -1 : 1;
-      ctx.save();
-      ctx.translate(t.x, t.y + 8);
-      ctx.scale(tFacing, 1);
-      ctx.globalAlpha = a * 0.42;
-      if (this.assets.playerEcho.loaded) {
-        ctx.drawImage(this.assets.playerEcho.img, -w / 2, -h + 6, w, h);
-      }
-      ctx.restore();
-    }
-
-    // Contact shadow on cobblestones
-    ctx.save();
-    ctx.fillStyle = 'rgba(5, 7, 10, 0.48)';
+  /** Flat ring on the floor, squashed to match the camera angle. */
+  private drawGroundRing(
+    x: number,
+    y: number,
+    radius: number,
+    color: string,
+    lineWidth: number,
+    progress = 1
+  ): void {
+    const { ctx } = this;
+    this.place(x, y, 0, 1, 0.52);
+    ctx.strokeStyle = color;
+    ctx.lineWidth = lineWidth;
     ctx.beginPath();
-    ctx.ellipse(p.x, p.y + 10, 20, 9, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
+    ctx.arc(0, 0, radius, -Math.PI / 2, -Math.PI / 2 + TAU * progress);
+    ctx.stroke();
+    this.toWorld();
+  }
+
+  private playerBob(state: RenderState): number {
+    const p = state.player;
+    return Math.hypot(p.vx, p.vy) > 15
+      ? Math.abs(Math.sin(this.animTime * 13)) * 5.2
+      : Math.sin(this.animTime * 3.2) * 2.2;
+  }
+
+  private drawPlayerGround(state: RenderState): void {
+    const { ctx } = this;
+    const p = state.player;
+
+    // Contact shadow shrinks subtly during hops
+    const shadowScale = Math.max(0.75, 1 - this.playerBob(state) * 0.032);
+    this.drawShadow(p.x, p.y + 10, 20 * shadowScale, 9 * shadowScale, 0.48);
+
+    // Golden-jade level-up halo
+    if (p.levelUpGlow > 0.02) {
+      ctx.globalAlpha = p.levelUpGlow * 0.85;
+      this.drawGroundRing(p.x, p.y + 8, 32 + (1 - p.levelUpGlow) * 34, '#f0d08a', 4);
+    }
+    ctx.globalAlpha = 1;
 
     // Subtle brass dash-ready ring beneath feet
     if (state.phase === 'playing') {
@@ -504,290 +816,378 @@ export class GameRenderer {
         p.dashCharges >= p.dashMaxCharges
           ? 1
           : Math.min(1, p.dashRechargeTimer / p.dashMaxCooldown);
-      ctx.save();
-      ctx.translate(p.x, p.y + 10);
-      ctx.scale(1, 0.52);
-      ctx.strokeStyle =
+      this.drawGroundRing(
+        p.x,
+        p.y + 10,
+        28,
         p.dashCharges > 0
           ? 'rgba(110, 210, 194, 0.65)'
-          : 'rgba(196, 174, 130, 0.28)';
-      ctx.lineWidth = 3.5;
-      ctx.beginPath();
-      ctx.arc(0, 0, 28, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * readyRatio);
-      ctx.stroke();
-      ctx.restore();
+          : 'rgba(196, 174, 130, 0.28)',
+        3.5,
+        readyRatio
+      );
     }
 
-    // Draw upright humanoid Chrono Ranger sprite
-    ctx.save();
-    ctx.translate(p.x, p.y + 10 - bob);
-    if (p.invulnTimer > 0 && p.dashTimer <= 0 && Math.floor(state.time * 18) % 2 === 0) {
-      ctx.globalAlpha = 0.55;
+    // Golden-jade Overdrive aura
+    if (state.overdriveActive) {
+      this.drawGroundRing(
+        p.x,
+        p.y + 8,
+        36 + Math.sin(this.animTime * 14) * 4,
+        'rgba(240, 208, 138, 0.85)',
+        4
+      );
     }
-    ctx.rotate(tilt);
-    ctx.scale(facing, 1);
-
-    this.drawSpriteWithFlash(ctx, entry, -w / 2, -h + 8, w, h, p.hitFlash);
-    ctx.restore();
   }
 
-  private drawEnemy(ctx: CanvasRenderingContext2D, e: Enemy): void {
-    const entry = this.assets.enemies[e.kind];
+  private drawPlayer(state: RenderState): void {
+    const { ctx } = this;
+    const p = state.player;
+    const { image, flash, echo, w, h } = this.sprites.heroes[p.classId];
+    const moving = Math.hypot(p.vx, p.vy) > 15;
+    const bob = this.playerBob(state);
+    const idleBreathe = moving ? 1 : 1 + Math.sin(this.animTime * 3.2) * 0.025;
+    const velLean = Math.max(-0.14, Math.min(0.14, p.vx * 0.00042));
+    const walkTilt = moving
+      ? Math.sin(this.animTime * 13) * 0.055
+      : Math.sin(this.animTime * 2.1) * 0.015;
+    const castTilt = p.castTimer * (p.facingScale >= 0 ? 0.06 : -0.06);
+
+    // Dash afterimage silhouettes
+    for (const t of p.trail) {
+      const a = Math.max(0, t.life / t.maxLife);
+      const facing = Math.cos(t.angle) < -0.12 ? -1 : 1;
+      this.place(t.x, t.y + 8, 0, facing * (1 + (1 - a) * 0.08), 1);
+      ctx.globalAlpha = a * 0.44;
+      ctx.drawImage(echo, -w / 2, -h + 6, w, h);
+    }
+
+    // Upright hero sprite with squash/stretch & velocity lean
+    const blinking =
+      p.invulnTimer > 0 &&
+      p.dashTimer <= 0 &&
+      Math.floor(state.time * 18) % 2 === 0;
+    const alpha = blinking ? 0.55 : 1;
+    this.place(
+      p.x,
+      p.y + 10 - bob,
+      velLean + walkTilt + castTilt,
+      flipScale(p.facingScale) * p.squashX,
+      idleBreathe * p.squashY
+    );
+    ctx.globalAlpha = alpha;
+    ctx.drawImage(image, -w / 2, -h + 8, w, h);
+    if (p.hitFlash > 0.12) {
+      ctx.globalAlpha = Math.min(0.88, p.hitFlash);
+      ctx.drawImage(flash, -w / 2, -h + 8, w, h);
+    }
+
+    // Weapon light while casting
+    if (p.castTimer > 0.08) {
+      const [cx, cy] = CAST_POINT[p.classId];
+      const r = 20 + p.castTimer * 16;
+      ctx.globalAlpha = alpha * p.castTimer * 0.8;
+      ctx.drawImage(this.castGlow, cx * w - r, cy * h - r, r * 2, r * 2);
+    }
+  }
+
+  /** How high the creature currently floats or hops above its shadow. */
+  private enemyBob(e: Enemy): number {
+    const t = this.animTime;
+    switch (e.kind) {
+      case 'swarm':
+        return 10 + Math.sin(t * 15 + e.id * 1.3) * 6.5;
+      case 'boss':
+        return 12 + Math.sin(t * 2.8 + e.id) * 7.5;
+      case 'shooter':
+        return 4 + Math.sin(t * 4.2 + e.id) * 3.5;
+      default: {
+        const speedFactor = Math.min(1, Math.hypot(e.vx, e.vy) / 80);
+        const heavy = e.kind === 'bruiser' || e.kind === 'miniboss';
+        return (
+          Math.abs(Math.sin(t * (heavy ? 5.2 : 10.5) + e.id)) *
+          (heavy ? 4.5 : 5.2) *
+          speedFactor
+        );
+      }
+    }
+  }
+
+  private drawEnemyGround(e: Enemy): void {
     const isBoss = e.kind === 'boss';
     const isMini = e.kind === 'miniboss';
+    if (!this.inView(e.x, e.y, isBoss || isMini ? 330 : 80)) return;
+    const { ctx } = this;
 
-    // Tuned display heights for clear silhouette hierarchy
-    const baseHeightMap: Record<Enemy['kind'], number> = {
-      swarm: 48,
-      chaser: 68,
-      shooter: 68,
-      bruiser: 92,
-      miniboss: 122,
-      boss: 158,
-    };
-    const h = baseHeightMap[e.kind];
-    const w = entry.loaded
-      ? (entry.img.naturalWidth / Math.max(1, entry.img.naturalHeight)) * h
-      : h * 0.85;
-
-    // Distinct motion feel per creature archetype
-    let bob = 0;
-    let tilt = 0;
-    const speedFactor = Math.min(1, Math.hypot(e.vx, e.vy) / 80);
-    if (e.kind === 'swarm') {
-      bob = 8 + Math.sin(this.animTime * 11 + e.id) * 4;
-    } else if (e.kind === 'boss') {
-      bob = 10 + Math.sin(this.animTime * 2.8 + e.id) * 6;
-    } else if (e.kind === 'bruiser' || isMini) {
-      bob = Math.abs(Math.sin(this.animTime * 5.2 + e.id)) * 3.5 * speedFactor;
-      tilt = Math.sin(this.animTime * 5.2 + e.id) * 0.04 * speedFactor;
-    } else {
-      bob = Math.abs(Math.sin(this.animTime * 9 + e.id)) * 4 * speedFactor;
-      tilt = Math.sin(this.animTime * 9 + e.id) * 0.05 * speedFactor;
-    }
-
-    const facing = Math.cos(e.angle) < -0.1 ? -1 : 1;
-
-    // Telegraph warning before attack
-    if (e.telegraphTimer > 0) {
-      ctx.save();
-      ctx.translate(e.x, e.y + 6);
-      if (isBoss || isMini) {
-        if (e.phase % 2 === 1) {
-          ctx.strokeStyle = 'rgba(217, 83, 79, 0.78)';
-          ctx.lineWidth = 4;
-          ctx.setLineDash([12, 8]);
-          ctx.beginPath();
-          ctx.moveTo(0, 0);
-          ctx.lineTo(e.dashDirX * 260, e.dashDirY * 260);
-          ctx.stroke();
-        } else {
-          ctx.strokeStyle = 'rgba(232, 185, 84, 0.85)';
-          ctx.lineWidth = 3;
-          ctx.beginPath();
-          ctx.arc(0, 0, e.radius + 20 + Math.sin(e.telegraphTimer * 24) * 5, 0, Math.PI * 2);
-          ctx.stroke();
-        }
-      } else {
-        ctx.strokeStyle = 'rgba(224, 122, 56, 0.8)';
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.arc(0, 0, e.radius + 8, 0, Math.PI * 2);
-        ctx.stroke();
-      }
-      ctx.restore();
-    }
-
-    // Contact shadow
-    ctx.save();
-    ctx.fillStyle = isBoss || isMini ? 'rgba(5, 6, 9, 0.54)' : 'rgba(5, 7, 10, 0.42)';
-    ctx.beginPath();
-    ctx.ellipse(
+    // Contact shadow shrinks as flying creatures rise higher
+    const spawnT = Math.min(1, e.spawnAge / 0.26);
+    const spawnScale = 0.55 + 0.45 * Math.sin(spawnT * (Math.PI / 2));
+    const shadowScale =
+      Math.max(0.55, 1 - this.enemyBob(e) * 0.025) * spawnScale;
+    this.drawShadow(
       e.x,
       e.y + e.radius * 0.35 + 4,
-      Math.max(14, e.radius * 0.92),
-      Math.max(6, e.radius * 0.4),
-      0,
-      0,
-      Math.PI * 2
+      Math.max(12, e.radius * 0.92 * shadowScale),
+      Math.max(5, e.radius * 0.4 * shadowScale),
+      isBoss || isMini ? 0.56 : 0.42
     );
-    ctx.fill();
-    ctx.restore();
+    ctx.globalAlpha = 1;
 
-    // Boss subtle antique-gold ground aura ring
+    // Boss antique-gold ground aura ring
     if (isBoss || isMini) {
-      ctx.save();
-      ctx.translate(e.x, e.y + 8);
-      ctx.scale(1, 0.52);
-      ctx.strokeStyle = isBoss
-        ? 'rgba(201, 68, 68, 0.55)'
-        : 'rgba(217, 146, 66, 0.52)';
-      ctx.lineWidth = 3.5;
-      ctx.beginPath();
-      ctx.arc(0, 0, e.radius * 1.15, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.restore();
+      this.drawGroundRing(
+        e.x,
+        e.y + 8,
+        e.radius * (1.14 + Math.sin(this.animTime * 3.5) * 0.04),
+        isBoss ? 'rgba(201, 68, 68, 0.58)' : 'rgba(217, 146, 66, 0.55)',
+        3.5
+      );
     }
 
-    // Draw upright creature sprite (flip horizontally based on target direction)
-    ctx.save();
-    ctx.translate(e.x, e.y + e.radius * 0.42 - bob);
-    ctx.rotate(tilt);
-    // Note: Skeleton & Bat-Imp & Golem face slightly right by default; Shooter faces slightly left-ish? Actually let's check:
-    // Skeleton/Bat/Golem/Miniboss/Boss face RIGHT, Shooter/Player face slightly right too (lantern on left, facing viewer-right)!
-    ctx.scale(facing, 1);
-    this.drawSpriteWithFlash(ctx, entry, -w / 2, -h + 8, w, h, e.hitFlash);
-    ctx.restore();
+    // Telegraph warning before attack
+    if (e.telegraphTimer <= 0) return;
+    const x = e.x;
+    const y = e.y + 6;
+    ctx.beginPath();
+    if ((isBoss || isMini) && e.phase % 2 === 1) {
+      ctx.strokeStyle = 'rgba(217, 83, 79, 0.82)';
+      ctx.lineWidth = 4;
+      ctx.setLineDash([12, 8]);
+      ctx.moveTo(x, y);
+      ctx.lineTo(x + e.dashDirX * 260, y + e.dashDirY * 260);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    } else if (isBoss || isMini) {
+      ctx.strokeStyle = 'rgba(232, 185, 84, 0.88)';
+      ctx.lineWidth = 3;
+      ctx.arc(x, y, e.radius + 20 + Math.sin(e.telegraphTimer * 24) * 5, 0, TAU);
+      ctx.stroke();
+    } else {
+      ctx.strokeStyle = 'rgba(224, 122, 56, 0.85)';
+      ctx.lineWidth = 2;
+      ctx.arc(x, y, e.radius + 8 + Math.sin(this.animTime * 28) * 2.5, 0, TAU);
+      ctx.stroke();
+    }
+  }
+
+  private drawEnemy(e: Enemy): void {
+    const { ctx } = this;
+    const sprite = this.sprites.enemies[e.kind];
+    const { w, h } = sprite;
+    const t = this.animTime;
+
+    // Smooth spawn emerge
+    const spawnT = Math.min(1, e.spawnAge / 0.26);
+    const spawnScale = 0.55 + 0.45 * Math.sin(spawnT * (Math.PI / 2));
+
+    // Distinct living motion per creature archetype
+    let tilt = Math.max(-0.14, Math.min(0.14, e.vx * 0.00045));
+    let flapX = 1;
+    let flapY = 1;
+    if (e.kind === 'swarm') {
+      const wing = Math.sin(t * 15 + e.id * 1.3);
+      flapX = 1 + wing * 0.09;
+      flapY = 1 - wing * 0.08;
+      tilt += Math.cos(t * 7 + e.id) * 0.1;
+    } else if (e.kind === 'boss') {
+      tilt += Math.sin(t * 2.1 + e.id) * 0.035;
+    } else if (e.kind === 'shooter') {
+      tilt += Math.sin(t * 2.6 + e.id) * 0.04;
+      if (e.castTimer > 0.1) {
+        tilt += (e.facingScale >= 0 ? -0.1 : 0.1) * e.castTimer;
+      }
+    } else {
+      const heavy = e.kind === 'bruiser' || e.kind === 'miniboss';
+      const speedFactor = Math.min(1, Math.hypot(e.vx, e.vy) / 80);
+      tilt +=
+        Math.sin(t * (heavy ? 5.2 : 10.5) + e.id) *
+        (heavy ? 0.055 : 0.075) *
+        speedFactor;
+    }
+    // Brief directional knock-tilt when struck
+    if (e.hitFlash > 0.1) tilt += e.hitDirX * e.hitFlash * 0.14;
+
+    this.place(
+      e.x,
+      e.y + e.radius * 0.42 - this.enemyBob(e),
+      tilt,
+      flipScale(e.facingScale) * e.squashX * flapX * spawnScale,
+      e.squashY * flapY * spawnScale
+    );
+    ctx.globalAlpha = spawnT;
+    const image =
+      e.slowTimer > 0 ? sprite.slow : e.burnTimer > 0 ? sprite.burn : sprite.image;
+    ctx.drawImage(image, -w / 2, -h + 8, w, h);
+    if (e.hitFlash > 0.12) {
+      ctx.globalAlpha = Math.min(0.88, e.hitFlash);
+      ctx.drawImage(sprite.flash, -w / 2, -h + 8, w, h);
+    }
+
+    // Lantern charge-up glow for shooter right before firing
+    if (e.kind === 'shooter' && e.telegraphTimer > 0) {
+      ctx.globalAlpha = 0.35 + 0.25 * Math.sin(t * 32);
+      ctx.fillStyle = '#f0b868';
+      ctx.beginPath();
+      ctx.arc(-w * 0.25, -h * 0.58, 13 + Math.sin(t * 26) * 4, 0, TAU);
+      ctx.fill();
+    }
 
     // Minimalist HP bar for damaged bruisers
     if (e.kind === 'bruiser' && e.hp < e.maxHp) {
       const bw = 42;
-      const ratio = Math.max(0, e.hp / e.maxHp);
       const by = e.y - h * 0.85;
+      this.toWorld();
+      ctx.globalAlpha = 1;
       ctx.fillStyle = 'rgba(14, 15, 18, 0.82)';
       ctx.fillRect(e.x - bw / 2 - 1, by - 1, bw + 2, 6);
       ctx.fillStyle = ENEMY_ARCHETYPES.bruiser.color;
-      ctx.fillRect(e.x - bw / 2, by, bw * ratio, 4);
+      ctx.fillRect(e.x - bw / 2, by, bw * Math.max(0, e.hp / e.maxHp), 4);
     }
   }
 
-  private drawSpriteWithFlash(
-    ctx: CanvasRenderingContext2D,
-    entry: SpriteEntry,
-    dx: number,
-    dy: number,
-    dw: number,
-    dh: number,
-    hitFlash: number
-  ): void {
-    if (!entry.loaded) return;
-    ctx.drawImage(entry.img, dx, dy, dw, dh);
-    if (hitFlash > 0.12 && entry.flashCanvas) {
-      ctx.save();
-      ctx.globalAlpha = Math.min(0.88, hitFlash);
-      ctx.drawImage(entry.flashCanvas, dx, dy, dw, dh);
-      ctx.restore();
+  private drawCorpse(c: Corpse): void {
+    const { ctx } = this;
+    const { image, flash, w, h } = this.sprites.enemies[c.kind];
+    const alpha = Math.max(0, c.life / c.maxLife);
+    const shrink = 0.65 + alpha * 0.35;
+    this.place(
+      c.x,
+      c.y + c.radius * 0.25,
+      c.angle * 0.32,
+      c.facingScale * shrink,
+      shrink * (0.55 + alpha * 0.45)
+    );
+    ctx.globalAlpha = alpha * 0.85;
+    ctx.drawImage(image, -w / 2, -h + 8, w, h);
+    if (alpha > 0.68) {
+      ctx.globalAlpha = (alpha - 0.68) * 2.2;
+      ctx.drawImage(flash, -w / 2, -h + 8, w, h);
     }
   }
 
-  private drawProjectiles(ctx: CanvasRenderingContext2D, state: RenderState): void {
-    for (const proj of state.projectiles) {
-      ctx.save();
-      ctx.translate(proj.x, proj.y);
+  private drawFlare(fl: AttackFlare): void {
+    if (!this.inView(fl.x, fl.y, fl.radius * 1.4)) return;
+    const { ctx } = this;
+    const t = Math.max(0, fl.life / fl.maxLife);
+    ctx.globalAlpha = t * 0.9;
 
-      if (proj.fromEnemy) {
-        // Warm amber-ember enemy fireball
-        ctx.fillStyle = 'rgba(224, 122, 56, 0.3)';
-        ctx.beginPath();
-        ctx.arc(0, 0, proj.radius * 1.9, 0, Math.PI * 2);
+    if (fl.kind === 'stomp' || fl.kind === 'frost') {
+      this.place(fl.x, fl.y, 0, 1, 0.52);
+      ctx.strokeStyle = fl.color;
+      ctx.lineWidth = (fl.kind === 'frost' ? 6 : 3.5) * t;
+      ctx.beginPath();
+      ctx.arc(0, 0, fl.radius * (0.45 + (1 - t) * 0.85), 0, TAU);
+      ctx.stroke();
+      if (fl.kind === 'frost') {
+        ctx.globalAlpha = t * t * 0.18;
+        ctx.fillStyle = '#7cc4e8';
         ctx.fill();
-
-        ctx.fillStyle = '#c95335';
-        ctx.strokeStyle = '#241815';
-        ctx.lineWidth = 1.6;
-        ctx.beginPath();
-        ctx.arc(0, 0, proj.radius, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-
-        ctx.fillStyle = '#f8e1a6';
-        ctx.beginPath();
-        ctx.arc(0, 0, proj.radius * 0.45, 0, Math.PI * 2);
-        ctx.fill();
-      } else {
-        // Arcane jade / brass dagger bolt with soft tail
-        const a = Math.atan2(proj.vy, proj.vx);
-        ctx.rotate(a);
-        ctx.fillStyle = proj.color;
-        ctx.strokeStyle = '#142423';
-        ctx.lineWidth = 1.2;
-        ctx.beginPath();
-        ctx.moveTo(proj.radius * 2.2, 0);
-        ctx.lineTo(-proj.radius * 0.8, -proj.radius * 0.72);
-        ctx.lineTo(-proj.radius * 1.9, 0);
-        ctx.lineTo(-proj.radius * 0.8, proj.radius * 0.72);
-        ctx.closePath();
-        ctx.fill();
-        ctx.stroke();
       }
-      ctx.restore();
+    } else if (fl.kind === 'slash') {
+      this.place(fl.x, fl.y, fl.angle);
+      ctx.strokeStyle = fl.color;
+      ctx.lineWidth = 4 * t;
+      ctx.beginPath();
+      ctx.arc(0, 0, fl.radius * (0.85 + (1 - t) * 0.35), -0.9, 0.9);
+      ctx.stroke();
+    } else {
+      this.place(fl.x, fl.y, fl.angle);
+      const r = fl.radius * (0.6 + (1 - t) * 0.5);
+      ctx.fillStyle = fl.color;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, r * 0.9, r * 0.42, 0, 0, TAU);
+      ctx.fill();
+      ctx.fillStyle = '#fff9eb';
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 0.25, 0, TAU);
+      ctx.fill();
     }
+    ctx.globalAlpha = 1;
+    this.toWorld();
   }
 
-  private drawParticles(ctx: CanvasRenderingContext2D, state: RenderState): void {
+  private drawProjectiles(state: RenderState): void {
+    const { ctx } = this;
+    for (const proj of state.projectiles) {
+      if (!this.inView(proj.x, proj.y, 60)) continue;
+      const shot = this.shot(
+        proj.fromEnemy ? 'enemy' : state.player.classId,
+        proj.color
+      );
+      const size = proj.radius / 5.5;
+      this.place(proj.x, proj.y, Math.atan2(proj.vy, proj.vx), size, size);
+      ctx.drawImage(shot.image, -shot.headX, -shot.h / 2, shot.w, shot.h);
+    }
+    this.toWorld();
+  }
+
+  private drawParticles(state: RenderState): void {
+    const { ctx } = this;
     for (const pt of state.particles) {
+      if (!this.inView(pt.x, pt.y, 10)) continue;
       const alpha = Math.max(0, pt.life / pt.maxLife);
-      ctx.save();
       ctx.globalAlpha = alpha * 0.9;
       ctx.fillStyle = pt.color;
-      ctx.translate(pt.x, pt.y);
       if (pt.shape === 'circle') {
         ctx.beginPath();
-        ctx.arc(0, 0, pt.size * (0.4 + alpha * 0.6), 0, Math.PI * 2);
+        ctx.arc(pt.x, pt.y, pt.size * (0.4 + alpha * 0.6), 0, TAU);
         ctx.fill();
       } else if (pt.shape === 'square') {
         const s = pt.size * (0.4 + alpha * 0.6);
-        ctx.fillRect(-s / 2, -s / 2, s, s);
+        ctx.fillRect(pt.x - s / 2, pt.y - s / 2, s, s);
       } else {
         const s = pt.size * 1.2;
-        ctx.rotate(Math.atan2(pt.vy, pt.vx));
+        this.place(pt.x, pt.y, Math.atan2(pt.vy, pt.vx));
         ctx.fillRect(-s, -s * 0.25, s * 2, s * 0.5);
+        this.toWorld();
       }
-      ctx.restore();
     }
+    ctx.globalAlpha = 1;
   }
 
-  private drawAmbientMotes(ctx: CanvasRenderingContext2D): void {
+  private drawAmbientMotes(state: RenderState): void {
+    const { ctx } = this;
     const t = this.animTime;
     for (const m of this.motes) {
-      const x = ((m.x + m.vx * t) % ARENA_WIDTH + ARENA_WIDTH) % ARENA_WIDTH;
-      const y = ((m.y + m.vy * t) % ARENA_HEIGHT + ARENA_HEIGHT) % ARENA_HEIGHT;
-      const alpha = 0.18 + 0.22 * (0.5 + 0.5 * Math.sin(t * 2.2 + m.phase));
-      ctx.save();
-      ctx.globalAlpha = alpha;
-      ctx.fillStyle = m.warm ? '#f0c47a' : '#8ee0d1';
+      const x = (((m.x + m.vx * t) % ARENA_WIDTH) + ARENA_WIDTH) % ARENA_WIDTH;
+      const y = (((m.y + m.vy * t) % ARENA_HEIGHT) + ARENA_HEIGHT) % ARENA_HEIGHT;
+      if (!this.inView(x, y, 5)) continue;
+      ctx.globalAlpha = 0.18 + 0.22 * (0.5 + 0.5 * Math.sin(t * 2.2 + m.phase));
+      ctx.fillStyle = m.warm ? state.map.moteColorWarm : state.map.moteColorCool;
       ctx.beginPath();
-      ctx.arc(x, y, m.size, 0, Math.PI * 2);
+      ctx.arc(x, y, m.size, 0, TAU);
       ctx.fill();
-      ctx.restore();
     }
+    ctx.globalAlpha = 1;
   }
 
-  private drawFloatingTexts(ctx: CanvasRenderingContext2D, state: RenderState): void {
-    ctx.save();
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
+  private drawFloatingTexts(state: RenderState): void {
+    const { ctx } = this;
     for (const ft of state.floatingTexts) {
-      const alpha = Math.max(0, ft.life / ft.maxLife);
-      ctx.globalAlpha = alpha;
-      ctx.font = `700 ${ft.size}px "JetBrains Mono", monospace`;
-      ctx.strokeStyle = 'rgba(12, 14, 18, 0.9)';
-      ctx.lineWidth = 3;
-      ctx.strokeText(ft.text, ft.x, ft.y);
-      ctx.fillStyle = ft.color;
-      ctx.fillText(ft.text, ft.x, ft.y);
+      if (!this.inView(ft.x, ft.y, 140)) continue;
+      const { image, w, h } = this.text(ft.text, ft.color, ft.size);
+      ctx.globalAlpha = Math.max(0, ft.life / ft.maxLife);
+      ctx.drawImage(image, ft.x - w / 2, ft.y - h / 2, w, h);
     }
-    ctx.restore();
+    ctx.globalAlpha = 1;
   }
 
-  private drawReticle(ctx: CanvasRenderingContext2D, x: number, y: number): void {
-    ctx.save();
-    ctx.translate(x, y);
+  private drawReticle(x: number, y: number): void {
+    const { ctx } = this;
     ctx.strokeStyle = 'rgba(232, 201, 132, 0.85)';
     ctx.lineWidth = 1.6;
     ctx.beginPath();
-    ctx.arc(0, 0, 10, 0, Math.PI * 2);
+    ctx.arc(x, y, 10, 0, TAU);
     ctx.stroke();
     ctx.beginPath();
-    ctx.moveTo(-15, 0);
-    ctx.lineTo(-6, 0);
-    ctx.moveTo(6, 0);
-    ctx.lineTo(15, 0);
-    ctx.moveTo(0, -15);
-    ctx.lineTo(0, -6);
-    ctx.moveTo(0, 6);
-    ctx.lineTo(0, 15);
+    ctx.moveTo(x - 15, y);
+    ctx.lineTo(x - 6, y);
+    ctx.moveTo(x + 6, y);
+    ctx.lineTo(x + 15, y);
+    ctx.moveTo(x, y - 15);
+    ctx.lineTo(x, y - 6);
+    ctx.moveTo(x, y + 6);
+    ctx.lineTo(x, y + 15);
     ctx.stroke();
-    ctx.restore();
   }
 }
