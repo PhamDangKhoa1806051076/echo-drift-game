@@ -9,7 +9,7 @@
 - **Thể loại:** 2D Top-Down Survival Action / Mini Roguelite
 - **Chủ đề & phong cách:** Tàn tích cổ đá xám rêu phong, ánh đuốc đồng ấm áp, xanh ngọc trầm (đã bỏ hoàn toàn phong cách neon hình khối).
 - **Cơ chế đặc trưng (*Core Hook*):** **Echo Dash (`Space` / `Shift`)** — lướt nhanh kèm miễn sát thương và để lại **Bóng Echo** tại vị trí cũ. Nửa chừng (`~0.6s`) Echo nhại lại loạt đạn bắn vào quái gần nhất; hết `1.2s` Echo phát nổ sóng xung kích đẩy lùi quái và xóa đạn địch.
-- **Tech stack:** `TypeScript` + `Vite` + `React 19` + `HTML5 Canvas 2D` + `Web Audio API` + `localStorage`.
+- **Tech stack:** `TypeScript` + `Vite` + `React 19` + `HTML5 Canvas 2D` + `Web Audio API` + `IndexedDB`.
 - **Lệnh chạy nhanh:**
   ```bash
   npm install
@@ -24,7 +24,7 @@
 ### Core Gameplay & Engine (`src/game/`)
 - [x] `engine.ts`: Game loop `60 FPS` với `dt` clamped (`<= 0.05s`), state machine (`menu`, `playing`, `paused`, `levelup`, `victory`, `gameover`), camera mượt có giới hạn đấu trường `2000×1400`, hitstop, screen shake.
 - [x] `input.ts`: Hỗ trợ `WASD`/Arrows, `Space`/`Shift` (Echo Dash), `P`/`Esc` (Pause), `Enter` (Start/Restart), `1`/`2`/`3` (chọn thẻ nâng cấp), theo dõi chuột.
-- [x] Chế độ ngắm: Tự động (`AIM:A`) và theo chuột (`AIM:M`).
+- [x] Chế độ ngắm: Tự động và theo chuột (đổi trong Cài đặt).
 - [x] Wave Director (`00:00 → 05:00`, 6 wave + chế độ **Endless** sau khi thắng).
 - [x] 4 loại quái thường + 2 Boss có telegraph trước khi ra chiêu:
   - *Chaser* (Ashen Skeleton Raider)
@@ -35,7 +35,7 @@
   - *Final Boss (`05:00`):* **CHRONO SOVEREIGN**
 - [x] `upgrades.ts`: 9 thẻ nâng cấp cộng dồn tên tiếng Việt (*Lưỡi Phong Ấn*, *Nhịp Đồng Hồ*, *Tam Phân Ảnh*, *Xuyên Giáp Cổ*, *Dư Chấn Thời Gian*, *Song Ảnh*, *Bước Chân Gió*, *Giáp Hộ Thân*, *Đèn Hút Hồn*).
 - [x] `audio.ts`: Hiệu ứng âm thanh tổng hợp bằng Web Audio API (bắn, trúng, dash, echo nổ, nhặt XP tăng pitch theo combo, lên cấp, bị thương, boss spawn, thắng/thua) + nút bật/tắt.
-- [x] `storage.ts`: Lưu `highScore`, `bestTime`, `wins`, `totalRuns`, `muted`, `aimMode` vào `localStorage`.
+- [x] `storage.ts` + `database.ts`: Lưu tiến trình, cài đặt và lịch sử trận vào `IndexedDB` (xem V3.1).
 
 ### Đồ Họa & Renderer (`src/game/assets.ts`, `src/game/renderer.ts`, `public/assets/`)
 - [x] Nền gạch đá cổ rêu phong liền mạch (`ground_tile.jpg`) + cột đá vỡ (`prop_pillar.png`) + 6 chậu lửa đồng tỏa ánh sáng ấm + bụi lửa/đom đóm bay lơ lửng.
@@ -61,8 +61,8 @@
   - `04 · Animation Spec & Free CC0 Itch.io Assets`
 
 ### Giao Diện UI (`src/components/`, `src/index.css`, `index.html`)
-- [x] `StartScreen.tsx`: Chân dung *Chrono Ranger*, nút `BẮT ĐẦU CHƠI` đồng cổ, nút đổi chế độ ngắm/âm thanh, bảng kỷ lục, nền sân đấu sống động phía sau.
-- [x] `Hud.tsx`: Thanh máu đỏ thẫm, thanh XP xanh ngọc, cấp độ `LV`, đồng hồ wave, thanh máu Boss, điểm/số hạ, nút `AIM:A` / `SFX` / `II`, thanh charge `ECHO DASH`.
+- [x] `StartScreen.tsx`: Chân dung *Chrono Ranger*, nút `CHINH PHỤC NGAY` đồng cổ, nút bánh răng mở Cài đặt, bảng kỷ lục, nền sân đấu sống động phía sau.
+- [x] `Hud.tsx`: Thanh máu đỏ thẫm, thanh XP xanh ngọc, cấp độ `LV`, đồng hồ wave, thanh máu Boss, điểm/số hạ, nút bánh răng (tạm dừng + cài đặt), thanh charge `ECHO DASH`.
 - [x] `UpgradeModal.tsx`, `PauseModal.tsx`, `EndScreen.tsx` (hỗ trợ cả `Victory` + `Endless` lẫn `Game Over`).
 - [x] Tối ưu font: `Inter` cho chữ tiếng Việt (dấu sắc nét), `Cinzel` cho tên tiếng Anh (`ECHO DRIFT`, `WAVE 1`, `LV 1`, tên Boss), `JetBrains Mono` cho số liệu.
 
@@ -76,8 +76,8 @@
 
 | File | Vai trò | Ghi chú nguồn |
 | :--- | :--- | :--- |
-| `player.png` | Chrono Ranger (nhân vật chính) | Biến thể áo choàng xanh ngọc trầm & đèn spectral từ cùng nét vẽ gốc |
-| `player_echo.png` | Bóng mờ Echo Dash | Biến thể bán trong suốt từ `player.png` |
+| `heroes/<id>.webp` | 6 nhân vật: `ranger`, `duelist`, `warden`, `pyro`, `frost`, `void` | Vẽ bằng SVG, bản gốc trong `art/heroes/`. Bóng Echo tự tạo từ chính hình này |
+| `player.png`, `player_echo.png` | Hình nhân vật cũ | Không còn dùng từ V3.1, có thể xóa |
 | `enemy_chaser.png` | Ashen Skeleton Raider | Ảnh vẽ tay gốc đã tách nền |
 | `enemy_swarm.png` | Crypt Bat-Imp | Ảnh vẽ tay gốc đã tách nền |
 | `enemy_bruiser.png` | Iron Stone Golem | Ảnh vẽ tay gốc đã tách nền |
@@ -88,7 +88,7 @@
 | `ground_tile.jpg` | Nền gạch đá rêu phong `512×512` | Texture liền mạch đã hạ sáng/tương phản cho nhân vật nổi bật |
 
 > [!NOTE]
-> Lần trước quota tạo ảnh chạm giới hạn ở 3 tấm cuối (`player`, `miniboss`, `menu_bg`). Khi quota mở lại (hoặc nếu bạn tìm được sprite ưng ý từ `itch.io`), có thể thay riêng 2 file `player.png` và `enemy_miniboss.png` để mỗi nhân vật có dáng đứng độc lập hoàn toàn.
+> Muốn thay hình một nhân vật: chép đè `public/assets/heroes/<id>.webp`. Ảnh nền trong suốt, tỉ lệ 4:5 (ví dụ `480×600`), nhân vật quay mặt sang phải, chân gần sát mép dưới, đầu ở khoảng 1/5 phía trên để ảnh chân dung cắt đúng mặt. Không cần sửa code. `enemy_miniboss.png` vẫn là biến thể của `enemy_bruiser.png`, thay được bằng sprite khác.
 
 ---
 
@@ -98,13 +98,15 @@
 - [x] **Va chạm cột đá (`COURTYARD_PILLARS`):** Chân cột đá giờ có collider tròn chống đi xuyên và **chặn đạn địch**, giúp người chơi kiting chiến thuật trước *Shooter* và *Boss*.
 - [x] **Hoạt ảnh chi tiết hơn:** Đã hoàn thành squash/stretch, lật mượt, bụi chân, muzzle/slash/stomp flare, death dissolve, telegraph hút hạt, projectile ribbon trails và fix hướng quay Boss.
 - [x] **Nhạc nền nhẹ (BGM):** Ambient drone + giai điệu ngũ cung thứ bằng Web Audio API trong `audio.ts`, có nút bật/tắt `BGM` riêng biệt với `SFX`.
-- [ ] **Thay sprite sheet riêng cho `player.png` & `enemy_miniboss.png`** (nếu tìm được pack phù hợp trên `itch.io` hoặc khi quota ảnh reset).
+- [x] **Hình riêng cho từng nhân vật** (xong ở V3.1).
+- [ ] **Hình riêng cho `enemy_miniboss.png`** (nếu tìm được pack phù hợp trên `itch.io`).
+- [ ] **Mảnh Linh Hồn bị cộng hai lần ở Endless:** thắng rồi chơi tiếp, lúc chết `recordStats` tính lại cả trận và cộng thêm lần nữa. Nếu không cố ý thì chỉ nên cộng phần chênh so với `lastRunShards`.
 - [ ] **Cân bằng độ khó (Playtest 1–5 phút):** Tinh chỉnh tốc độ spawn wave 3–6, máu `WARDEN ALPHA` (`1850`) và `CHRONO SOVEREIGN` (`4200`), lượng rơi XP và tốc độ hồi `Echo Dash`.
 - [ ] **Kiểm chứng màn Level-Up & Boss Fight:** Chơi thực tế qua `03:00` và `05:00` để đảm bảo UI thanh máu Boss, banner cảnh báo và thẻ nâng cấp hiển thị đẹp, không đè nhau.
 
 ### V2 — Đã Hoàn Thành Trên Nhánh `feat/v2-meta-combat-polish`
 - [x] **Chọn 3 lớp nhân vật (`src/game/meta.ts`):** *Chrono Ranger* (Cân bằng), *Ashen Duelist* (Tốc bắn nhanh, +1 xuyên sẵn), *Gilded Warden* (Máu trâu, sóng Echo rộng & mạnh).
-- [x] **Đền Cổ Linh Hồn (Meta-progression):** Kiếm **Mảnh Linh Hồn (`◈`)** sau mỗi ván chơi và mua 6 nâng cấp vĩnh viễn cộng dồn lưu trong `localStorage` (*Uy Lực Cổ*, *Sinh Mệnh Bền Bỉ*, *Phong Bộ*, *Dòng Thời Gian*, *Học Giả Tàn Tích*, *Chiêu Hồn*) — có nút hoàn trả 100% để build lại.
+- [x] **Đền Cổ Linh Hồn (Meta-progression):** Kiếm **Mảnh Linh Hồn (`◈`)** sau mỗi ván chơi và mua 6 nâng cấp vĩnh viễn cộng dồn (*Uy Lực Cổ*, *Sinh Mệnh Bền Bỉ*, *Phong Bộ*, *Dòng Thời Gian*, *Học Giả Tàn Tích*, *Chiêu Hồn*) — có nút hoàn trả 100% để build lại.
 - [x] **Chuỗi Kill Combo & Hệ số Điểm:** Bộ đếm Combo kèm thanh thời gian tụt dần, nhân điểm lên tới `×2.5`.
 - [x] **Chrono Overdrive (`E` / `Q`):** Đánh quái nạp năng lượng chiêu cuối — kích hoạt trong `6s` tăng tốc bắn, tốc chạy, sát thương, hồi đầy lượt `Echo Dash`, viền vàng ấm + hào quang quanh người chơi.
 - [x] **Đổi bộ thẻ nâng cấp (Reroll `R`):** `2` lượt reroll mỗi ván ngay trong `UpgradeModal`.
@@ -126,6 +128,64 @@
   - *Bộ Pháp Bão Tố* (`Nhịp Đồng Hồ Lv2 + Bước Chân Gió Lv2`) → tăng tốc bắn/chạy & giảm hồi chiêu mạnh.
 - [x] **Thiết kế lại UI mở thoáng (Open UI, bỏ kiểu đóng khung rập khuôn):**
   - Màn hình Title nổi trực tiếp trên sân đá sống động; các trang Nhân vật / Hầm ngục / Đền cổ / Chiến thắng / Pause đều chuyển sang bố cục toàn màn hình với đường kẻ hairline tối giản.
+
+### V3.1 — Đã Hoàn Thành (24-12-2026): Nhẹ Máy, Cài Đặt, Database, Hình Riêng Từng Nhân Vật
+- [x] **Hết giật.** Đo bằng Chrome 1920×1080 trên Intel UHD 630, khoảng 120 quái trong sân:
+
+  | Cảnh | FPS trước | FPS sau | Card trước | Card sau |
+  | :--- | ---: | ---: | ---: | ---: |
+  | Màn chính (cảnh nền vẽ 30 khung/giây) | 26 | 60 | 28% | 25% |
+  | Chọn nhân vật | 22 | 60 | 60% | 5% |
+  | Đánh nhau | 18 | 60 | 21% | 36% |
+  | Quái đang cháy | 0,4 | 60 | 0,3% | 38% |
+  | Quái bị làm chậm | 0,3 | 60 | 0,2% | 35% |
+  | Tạm dừng, chọn thẻ | 20 | 60 | 31% | 0% |
+
+  Lúc đánh nhau card chạy nhiều hơn vì vẽ gấp hơn 3 lần số khung hình, còn CPU giảm từ 87–117% xuống 6–42%. Chọn **Giới hạn FPS: 30** thì card giảm gần một nửa.
+- [x] **Cài đặt (`SettingsScreen.tsx`)**, mở bằng nút bánh răng: âm lượng chung, hiệu ứng, nhạc nền, độ sáng `60–160%`, chất lượng hình, giới hạn FPS, hiện FPS, cách ngắm, rung màn hình, số sát thương. Trong trận, nút bánh răng tạm dừng và mở luôn phần này. Các nút `AIM` / `BGM` / `SFX` / `II` cũ trên màn hình đã bỏ.
+- [x] **Database (`database.ts`, IndexedDB):** lưu tiến trình, cài đặt và lịch sử từng trận trong trình duyệt. Save cũ ở `localStorage` tự chuyển sang. Muốn có tài khoản hoặc bảng xếp hạng online thì cần thêm máy chủ.
+- [x] **Trang Thành tích (`RecordsScreen.tsx`):** kỷ lục, thống kê theo nhân vật, 10 trận điểm cao nhất và các trận gần đây.
+- [x] **6 hình nhân vật riêng** thay cho một hình đổi màu. Bóng Echo và viên đạn cũng theo đúng nhân vật.
+- [x] **Sửa lỗi có sẵn:** phím `Enter` ở trang Hầm ngục và Đền cổ, chữ có dấu bị lẫn kiểu chữ trên thẻ nâng cấp và tên bản đồ.
+
+### ▶ VIỆC LÀM TIẾP THEO — Mỗi Nhân Vật Một Cơ Chế Chiến Đấu Riêng
+
+> **Yêu cầu:** mỗi nhân vật có cơ chế khác nhau, không phải ai cũng đánh bằng cách bắn. Cách đánh quái cũng khác nhau. Tìm hiểu các game hầm ngục, game idle, sinh tồn 2D và Soul Knight để tham khảo, không sao chép.
+
+**Hiện trạng trong code.** Cả 6 nhân vật dùng chung một đòn đánh thường: `firePlayerVolley` trong `engine.ts`, bắn loạt đạn vào quái gần nhất. Họ chỉ khác chỉ số, hiệu ứng gắn vào viên đạn (xuyên, nổ lan, cháy, chậm, chí mạng), hình viên đạn và kỹ năng `F`. *Ashen Duelist* mang song đao mà vẫn bắn từ xa.
+
+**Các game khác làm thế nào** (tra ngày 24-12-2026):
+
+| Game | Nhân vật khác nhau ở đâu | Điều đáng học |
+| :--- | :--- | :--- |
+| **Soul Knight** (hầm ngục) | *Engineer* dựng ụ súng tự bắn, tối đa 3 cái. *Rogue* lăn né, miễn sát thương 0,5 giây. *Elf* gọi tinh linh đánh cùng. *Wizard* gọi sét làm choáng. | Mỗi người có một nút làm đổi cách đứng và cách di chuyển, không chỉ tăng số. |
+| **20 Minutes Till Dawn** (sinh tồn 2D) | *Scarlett* cứ phát thứ 3 phóng sóng lửa. *Yuki* cứ phát thứ 6 thả bướm băng. *Luna* nạp đạn thì mở hố đen hút quái. *Lilith* gọi hồn từ quái vừa chết. *Dasher* mỗi 10 giây hóa hươu bất tử húc quái. | Một nhịp riêng (đếm phát, lúc nạp đạn, lúc quái chết) là đủ thấy khác. |
+| **Halls of Torment** (sinh tồn 2D) | *Cleric* đánh cả vùng nhưng sát thương chia đều cho quái trúng và không bao giờ chí mạng. *Exterminator* phun lửa gây cháy. *Sage* vào trận không có vũ khí, lấy kỹ năng nào làm vũ khí chính cũng được. | Đòn gốc có cả điểm mạnh lẫn điểm yếu rõ ràng. |
+| **Vampire Survivors** (sinh tồn 2D) | Mỗi người một vũ khí khởi đầu: *Gennaro* ném dao và được thêm 1 viên đạn, *Poe* có vùng tỏi gây sát thương quanh người. | Hình dạng đòn đánh quyết định người chơi đứng gần hay xa. |
+| **Loop Hero** (tự đánh, gần với idle) | *Necromancer* đánh thường là gọi lính xương. *Rogue* cầm hai vũ khí và nhận đồ qua chiến lợi phẩm. | Khác cả cách nhận thưởng, không chỉ cách đánh. |
+
+Nguồn: Soul Knight ([nhân vật](https://soul-knight.fandom.com/wiki/Characters), [Engineer](https://soul-knight.fandom.com/wiki/Engineer), [Rogue](https://soul-knight.fandom.com/wiki/Rogue)) · [20 Minutes Till Dawn](https://20minutestilldawn.wiki.gg/wiki/Characters) · Halls of Torment ([GamePressure](https://www.gamepressure.com/newsroom/cleric-build-in-halls-of-torment/za578f), [Gamezebo](https://www.gamezebo.com/walkthroughs/halls-of-torment-characters/)) · [Vampire Survivors](https://gameplay.tips/guides/vampire-survivors-ultimate-basic-guide-weapons-passive-boosts-characters-etc.html) · [Loop Hero](https://www.pcgamer.com/loop-hero-classes/). Riêng 20 Minutes Till Dawn đọc trực tiếp từ wiki, các game còn lại lấy qua kết quả tìm kiếm nên cần kiểm lại nếu muốn dùng số liệu.
+
+**Đề xuất cho 6 nhân vật** (gợi ý ban đầu, đổi thoải mái):
+
+| Nhân vật | Đòn đánh thường | Nhịp riêng | Echo Dash khác đi | Chơi giỏi là |
+| :--- | :--- | :--- | :--- | :--- |
+| **Chrono Ranger** | Bắn cung tầm xa, người duy nhất còn bắn liên tục | Đứng yên thì giương cung, tên mạnh dần và xuyên nhiều quái | Bóng bắn lại đúng mũi tên mạnh nhất vừa bắn | Biết lúc nào dừng lại giương cung |
+| **Ashen Duelist** | Chém song đao tầm gần, chuỗi 3 nhát, nhát thứ 3 xoay tròn | Chém trúng thì lượt lướt hồi nhanh hơn | Lướt xuyên qua quái là chém, bóng lặp lại nhát chém | Áp sát, lướt ra lướt vào |
+| **Gilded Warden** | Nện chùy xuống đất, trúng cả vùng trước mặt, chậm mà nặng | Khiên chặn đạn từ phía trước, chặn đủ thì cú nện kế tiếp nổ lớn | Bóng khiêu khích, quái quay sang đánh bóng | Quay mặt đúng hướng, gom quái |
+| **Ember Pyromancer** | Ném cầu lửa tạo vũng cháy vài giây trên sàn | Quái chết khi đang cháy thì lửa lan sang con bên cạnh | Lướt để lại một vệt lửa | Dẫn quái chạy qua lửa |
+| **Frost Alchemist** | Đặt bình băng xuống sàn, tối đa 3 bình, quái lại gần thì vỡ | Quái lạnh đủ lâu thì đóng băng, đánh vỡ văng mảnh băng | Bóng hóa trụ băng chặn đường | Đặt bẫy trước rồi dụ quái vào |
+| **Void Stalker** | Phi dao đánh dấu quái | Lướt xuyên qua quái có dấu thì dấu nổ, chắc chắn chí mạng | Bấm `Space` lần nữa để đổi chỗ với bóng | Đánh dấu nhiều con rồi lướt một đường |
+
+**Quái cũng nên phản ứng khác:** *Bruiser* có giáp mặt trước, đánh sau lưng hoặc dùng chùy mới đau. *Shooter* bị khiên phản lại đạn. *Swarm* chết nhanh trong vùng cháy. *Chaser* bị đóng băng thì cản đường con phía sau.
+
+**Cách làm trong code:**
+- [ ] Thêm trường `attack` vào `HeroClassDefinition` (`types.ts`, `meta.ts`), rồi rẽ nhánh ở một chỗ trong `engine.ts` thay cho lời gọi `firePlayerVolley`, giống cách `triggerSignatureSkill` đang làm cho phím `F`.
+- [ ] Bóng Echo gọi lại đúng đòn đó (`updateEchos` hiện cũng gọi `firePlayerVolley`), nên mỗi nhân vật tự có Echo riêng.
+- [ ] Làm *Ashen Duelist* trước: khác nhất và tái dùng được code chém vùng của *Bán Nguyệt Trảm*. Sau đó là Warden, Pyromancer, Frost, Void, cuối cùng là Ranger.
+- [ ] Cho 4 thẻ chỉ hợp với đạn (`Tam Phân Ảnh`, `Xuyên Giáp Cổ`, `Hỏa Ấn Tro Tàn`, `Xuyên Tâm Linh Hồn`) một tác dụng tương ứng với từng kiểu đánh, ví dụ thêm nhát chém, thêm vũng lửa, thêm bình.
+- [ ] Sửa lại 4 thanh chỉ số và lời mô tả ở trang Chọn nhân vật cho khớp (đang ghi "Tốc bắn" cho cả người đánh gần).
+- [ ] **Xong khi:** che hình đi vẫn đoán được đang chơi ai, nhân vật nào cũng qua được mốc `03:00` và `05:00`, và vẫn đủ 60 FPS với 120 quái.
 
 ### V3.5 / V4 — Ý Tưởng Khác Biệt Để Đưa Game Ra Thị Trường
 - [ ] **Phòng / Sự Kiện Hầm Ngục Động (Dynamic Dungeon Rooms):** Cứ mỗi 90s mở cổng *Bệ Tế Huyết Ấn* hoặc *Hòm Cổ Ngữ* ngay trong đấu trường (đứng giữ vòng `4s` để mở khóa Relic hiếm / Boss phụ).
@@ -149,5 +209,16 @@
 
 ---
 
-## 6. Cách Tiếp Tục Ở Phiên Sau
-Khi quay lại làm tiếp, chỉ cần nhắn: *"Đọc `PLAN.md` và tiếp tục làm [tên mục bạn muốn]"* (ví dụ: *"tiếp tục làm va chạm cột đá + cân bằng Boss"* hoặc *"thay sprite riêng cho nhân vật chính"*).
+## 6. Quy Tắc Giữ Game Nhẹ
+Các lỗi này từng làm game tụt còn dưới 1 FPS, đừng lặp lại khi thêm hiệu ứng mới:
+- **Không dùng `ctx.createPattern()` với ảnh** trên canvas chính: Chrome sẽ chuyển cả canvas sang vẽ bằng CPU.
+- **Không dùng `ctx.filter` trong lúc vẽ mỗi khung hình.** Cần đổi màu (cháy, băng, bóng Echo) thì tạo sẵn bản đổi màu một lần trong `assets.ts`.
+- **Không dùng `backdrop-filter`, không bọc `filter` quanh cả màn hình** khi trận đang chạy. Độ sáng gắn riêng cho canvas và từng mảnh giao diện (`.game-shell--tuned`), rẻ hơn hẳn.
+- **Cảnh đứng yên chỉ vẽ một lần** (`needsRender` trong `engine.ts`), màn chính vẽ 30 khung/giây: chi phí chính là số khung hình, không phải số quái.
+- Thanh máu và các thanh khác co giãn bằng `transform`, không đổi `width`.
+- Bật **Hiện FPS** trong Cài đặt để kiểm tra nhanh sau mỗi lần thêm hiệu ứng.
+
+---
+
+## 7. Cách Tiếp Tục Ở Phiên Sau
+Khi quay lại làm tiếp, chỉ cần nhắn: *"Đọc `PLAN.md` và tiếp tục làm [tên mục bạn muốn]"* (ví dụ: *"làm cơ chế đánh gần cho Ashen Duelist"* hoặc *"cân bằng Boss"*).

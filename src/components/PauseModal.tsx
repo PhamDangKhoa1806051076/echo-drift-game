@@ -1,15 +1,12 @@
-import type { GameSnapshot } from '../game/types';
+import type { GameSettings, GameSnapshot } from '../game/types';
+import { SettingsPanel } from './SettingsScreen';
 
 interface PauseModalProps {
   snapshot: GameSnapshot;
   onResume: () => void;
   onRestart: () => void;
   onMenu: () => void;
-  onToggleMute: () => void;
-  onToggleBgm: () => void;
-  onToggleAimMode: () => void;
-  onToggleShake: () => void;
-  onToggleDamageNumbers: () => void;
+  onChangeSettings: (patch: Partial<GameSettings>) => void;
 }
 
 export function PauseModal({
@@ -17,11 +14,7 @@ export function PauseModal({
   onResume,
   onRestart,
   onMenu,
-  onToggleMute,
-  onToggleBgm,
-  onToggleAimMode,
-  onToggleShake,
-  onToggleDamageNumbers,
+  onChangeSettings,
 }: PauseModalProps) {
   return (
     <div className="overlay overlay--open-scrim">
@@ -29,28 +22,7 @@ export function PauseModal({
         <div className="end-eyebrow">TẠM DỪNG</div>
         <h2 className="end-title">Nghỉ tay chút nhé</h2>
 
-        <div className="pause-settings-list">
-          <button className="pause-setting-row" onClick={onToggleAimMode}>
-            <span>Chế độ ngắm</span>
-            <strong>{snapshot.aimMode === 'auto' ? 'Tự động' : 'Theo chuột'}</strong>
-          </button>
-          <button className="pause-setting-row" onClick={onToggleMute}>
-            <span>Hiệu ứng âm thanh (SFX)</span>
-            <strong>{snapshot.muted ? 'Tắt' : 'Bật'}</strong>
-          </button>
-          <button className="pause-setting-row" onClick={onToggleBgm}>
-            <span>Nhạc nền (BGM)</span>
-            <strong>{snapshot.bgmMuted ? 'Tắt' : 'Bật'}</strong>
-          </button>
-          <button className="pause-setting-row" onClick={onToggleShake}>
-            <span>Rung màn hình</span>
-            <strong>{snapshot.screenShake ? 'Bật' : 'Tắt'}</strong>
-          </button>
-          <button className="pause-setting-row" onClick={onToggleDamageNumbers}>
-            <span>Số sát thương</span>
-            <strong>{snapshot.showDamageNumbers ? 'Hiện' : 'Ẩn'}</strong>
-          </button>
-        </div>
+        <SettingsPanel snapshot={snapshot} onChange={onChangeSettings} />
 
         <div className="end-actions-row">
           <button className="open-cta open-cta--primary" onClick={onResume}>

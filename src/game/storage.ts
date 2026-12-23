@@ -1,3 +1,4 @@
+import { readProfile, writeProfile } from './database';
 import { createInitialMetaLevels } from './meta';
 import type {
   DungeonMapId,
@@ -6,6 +7,7 @@ import type {
   SaveData,
 } from './types';
 
+/** Where saves lived before the database; still the fallback without one. */
 const STORAGE_KEY = 'echo-drift-save-v1';
 
 const STARTER_CLASSES: HeroClassId[] = ['ranger', 'duelist', 'warden', 'pyro'];
@@ -18,24 +20,6 @@ const ALL_CLASSES: HeroClassId[] = [
   'void',
 ];
 const ALL_MAPS: DungeonMapId[] = ['ruins', 'crypt', 'forge'];
-
-const DEFAULT_SAVE: SaveData = {
-  highScore: 0,
-  bestTime: 0,
-  wins: 0,
-  totalRuns: 0,
-  muted: false,
-  bgmMuted: false,
-  aimMode: 'auto',
-  screenShake: true,
-  showDamageNumbers: true,
-  selectedClass: 'ranger',
-  unlockedClasses: [...STARTER_CLASSES],
-  selectedMap: 'ruins',
-  clearedMaps: [],
-  soulShards: 0,
-  metaLevels: createInitialMetaLevels(),
-};
 
 function sanitizeClass(val: unknown): HeroClassId {
   if (typeof val === 'string' && ALL_CLASSES.includes(val as HeroClassId)) {
@@ -64,82 +48,92 @@ function sanitizeMeta(raw: unknown): Record<MetaUpgradeId, number> {
   return base;
 }
 
-export function loadSave(): SaveData {
-  try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (!raw) {
-      return {
-        ...DEFAULT_SAVE,
-        unlockedClasses: [...STARTER_CLASSES],
-        clearedMaps: [],
-        metaLevels: createInitialMetaLevels(),
-      };
-    }
-    const parsed = JSON.parse(raw) as Partial<SaveData>;
-    const unlockedSet = new Set<HeroClassId>(STARTER_CLASSES);
-    if (Array.isArray(parsed.unlockedClasses)) {
-      for (const c of parsed.unlockedClasses) {
-        if (typeof c === 'string' && ALL_CLASSES.includes(c as HeroClassId)) {
-          unlockedSet.add(c as HeroClassId);
-        }
-      }
-    }
-    const clearedSet = new Set<DungeonMapId>();
-    if (Array.isArray(parsed.clearedMaps)) {
-      for (const m of parsed.clearedMaps) {
-        if (typeof m === 'string' && ALL_MAPS.includes(m as DungeonMapId)) {
-          clearedSet.add(m as DungeonMapId);
-        }
-      }
-    }
+function numberIn(val: unknown, min: number, max: number, fallback: number): number {
+  return typeof val === 'number' && Number.isFinite(val)
+    ? Math.max(min, Math.min(max, val))
+    : fallback;
+}
 
-    const selectedClass = sanitizeClass(parsed.selectedClass);
-    return {
-      highScore:
-        typeof parsed.highScore === 'number' && Number.isFinite(parsed.highScore)
-          ? Math.max(0, Math.floor(parsed.highScore))
-          : 0,
-      bestTime:
-        typeof parsed.bestTime === 'number' && Number.isFinite(parsed.bestTime)
-          ? Math.max(0, parsed.bestTime)
-          : 0,
-      wins:
-        typeof parsed.wins === 'number' && Number.isFinite(parsed.wins)
-          ? Math.max(0, Math.floor(parsed.wins))
-          : 0,
-      totalRuns:
-        typeof parsed.totalRuns === 'number' && Number.isFinite(parsed.totalRuns)
-          ? Math.max(0, Math.floor(parsed.totalRuns))
-          : 0,
-      muted: Boolean(parsed.muted),
-      bgmMuted: Boolean(parsed.bgmMuted),
-      aimMode: parsed.aimMode === 'mouse' ? 'mouse' : 'auto',
-      screenShake: parsed.screenShake !== false,
-      showDamageNumbers: parsed.showDamageNumbers !== false,
-      selectedClass: unlockedSet.has(selectedClass) ? selectedClass : 'ranger',
-      unlockedClasses: [...unlockedSet],
-      selectedMap: sanitizeMap(parsed.selectedMap),
-      clearedMaps: [...clearedSet],
-      soulShards:
-        typeof parsed.soulShards === 'number' && Number.isFinite(parsed.soulShards)
-          ? Math.max(0, Math.floor(parsed.soulShards))
-          : 0,
-      metaLevels: sanitizeMeta(parsed.metaLevels),
-    };
+function countOf(val: unknown): number {
+  return Math.floor(numberIn(val, 0, Number.MAX_SAFE_INTEGER, 0));
+}
+
+/** Turns anything that was stored into a complete, valid save. */
+function parseSave(raw: unknown): SaveData {
+  const parsed = (raw && typeof raw === 'object' ? raw : {}) as Partial<SaveData>;
+
+  const unlockedSet = new Set<HeroClassId>(STARTER_CLASSES);
+  if (Array.isArray(parsed.unlockedClasses)) {
+    for (const c of parsed.unlockedClasses) {
+      if (ALL_CLASSES.includes(c)) unlockedSet.add(c);
+    }
+  }
+  const clearedSet = new Set<DungeonMapId>();
+  if (Array.isArray(parsed.clearedMaps)) {
+    for (const m of parsed.clearedMaps) {
+      if (ALL_MAPS.includes(m)) clearedSet.add(m);
+    }
+  }
+
+  const selectedClass = sanitizeClass(parsed.selectedClass);
+  return {
+    highScore: countOf(parsed.highScore),
+    bestTime: numberIn(parsed.bestTime, 0, Number.MAX_SAFE_INTEGER, 0),
+    wins: countOf(parsed.wins),
+    totalRuns: countOf(parsed.totalRuns),
+    masterVolume: numberIn(parsed.masterVolume, 0, 1, 0.7),
+    sfxVolume: numberIn(parsed.sfxVolume, 0, 1, 0.7),
+    bgmVolume: numberIn(parsed.bgmVolume, 0, 1, 0.7),
+    muted: Boolean(parsed.muted),
+    bgmMuted: Boolean(parsed.bgmMuted),
+    brightness: numberIn(parsed.brightness, 0.6, 1.6, 1),
+    quality:
+      parsed.quality === 'high' ||
+      parsed.quality === 'medium' ||
+      parsed.quality === 'low'
+        ? parsed.quality
+        : 'auto',
+    fpsLimit: parsed.fpsLimit === 30 ? 30 : 60,
+    showFps: Boolean(parsed.showFps),
+    aimMode: parsed.aimMode === 'mouse' ? 'mouse' : 'auto',
+    screenShake: parsed.screenShake !== false,
+    showDamageNumbers: parsed.showDamageNumbers !== false,
+    selectedClass: unlockedSet.has(selectedClass) ? selectedClass : 'ranger',
+    unlockedClasses: [...unlockedSet],
+    selectedMap: sanitizeMap(parsed.selectedMap),
+    clearedMaps: [...clearedSet],
+    soulShards: countOf(parsed.soulShards),
+    metaLevels: sanitizeMeta(parsed.metaLevels),
+  };
+}
+
+function readLocalStorage(): unknown {
+  try {
+    return JSON.parse(window.localStorage.getItem(STORAGE_KEY) ?? 'null');
   } catch {
-    return {
-      ...DEFAULT_SAVE,
-      unlockedClasses: [...STARTER_CLASSES],
-      clearedMaps: [],
-      metaLevels: createInitialMetaLevels(),
-    };
+    return null;
+  }
+}
+
+export async function loadSave(): Promise<SaveData> {
+  try {
+    const stored = await readProfile();
+    if (stored) return parseSave(stored);
+    // First start with the database: bring the old save over
+    const save = parseSave(readLocalStorage());
+    await writeProfile(save);
+    return save;
+  } catch {
+    return parseSave(readLocalStorage());
   }
 }
 
 export function persistSave(data: SaveData): void {
-  try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
-  } catch {
-    // Ignore storage quota or private-mode errors
-  }
+  writeProfile(data).catch(() => {
+    try {
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+    } catch {
+      // Ignore storage quota or private-mode errors
+    }
+  });
 }

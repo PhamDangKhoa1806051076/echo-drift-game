@@ -7,6 +7,10 @@ export const MINIBOSS_TIME_SECONDS = 180; // 3:00
 export const FINAL_BOSS_TIME_SECONDS = 300; // 5:00
 
 export const MAX_DT = 0.05;
+/** Lets 60-100 Hz screens run at full rate and halves (or thirds) faster ones. */
+export const MIN_FRAME_MS = 9.5;
+/** Same for 30 FPS: the title screen, and play when the player asks for it. */
+export const MIN_FRAME_MS_30 = 28;
 export const MAX_PARTICLES = 280;
 export const MAX_FLOATING_TEXTS = 65;
 export const MAX_ENEMIES = 135;

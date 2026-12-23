@@ -1,3 +1,4 @@
+import type { GameImages } from './assets';
 import { SoundEngine } from './audio';
 import {
   ARENA_HEIGHT,
@@ -15,10 +16,13 @@ import {
   MAX_FLOATING_TEXTS,
   MAX_PARTICLES,
   MINIBOSS_TIME_SECONDS,
+  MIN_FRAME_MS,
+  MIN_FRAME_MS_30,
   OVERDRIVE_DURATION_SECONDS,
   PLAYER_BASE,
   TARGET_SURVIVAL_SECONDS,
 } from './constants';
+import { saveRun } from './database';
 import { InputHandler } from './input';
 import {
   HERO_CLASS_MAP,
@@ -29,7 +33,7 @@ import {
   getTotalMetaSpent,
 } from './meta';
 import { GameRenderer } from './renderer';
-import { loadSave, persistSave } from './storage';
+import { persistSave } from './storage';
 import type {
   AimMode,
   AttackFlare,
@@ -44,6 +48,7 @@ import type {
   FloatingText,
   GameCallbacks,
   GamePhase,
+  GameSettings,
   HeroClassId,
   MetaUpgradeId,
   Particle,
@@ -51,6 +56,7 @@ import type {
   PickupKind,
   Player,
   Projectile,
+  QualityLevel,
   SaveData,
   Shockwave,
   UpgradeChoice,
@@ -67,8 +73,6 @@ export interface RenderState {
   phase: GamePhase;
   time: number;
   menuTime: number;
-  width: number;
-  height: number;
   cameraX: number;
   cameraY: number;
   shakeX: number;
@@ -105,12 +109,20 @@ export class GameEngine {
   private lastFrameTime = 0;
   private snapshotTimer = 0;
   private nextEntityId = 1;
+  /** A still scene (pause, menus) is drawn once, then only when this is set. */
+  private needsRender = true;
+
+  private fps = 0;
+  private fpsFrames = 0;
+  private fpsTime = 0;
+  private slowSeconds = 0;
+  private autoQuality: QualityLevel = 'high';
 
   private viewWidth = 1280;
   private viewHeight = 720;
 
-  private save: SaveData;
   private phase: GamePhase = 'menu';
+  private runId = 0;
   private endless = false;
   private time = 0;
   private menuTime = 0;
@@ -158,14 +170,18 @@ export class GameEngine {
   constructor(
     canvas: HTMLCanvasElement,
     container: HTMLElement,
+    images: GameImages,
+    private save: SaveData,
     callbacks: GameCallbacks
   ) {
     this.container = container;
     this.callbacks = callbacks;
 
-    this.save = loadSave();
-    this.sound = new SoundEngine(this.save.muted, this.save.bgmMuted);
-    this.renderer = new GameRenderer(canvas);
+    this.sound = new SoundEngine();
+    this.renderer = new GameRenderer(canvas, images, () => {
+      this.needsRender = true;
+    });
+    this.applySettings();
     this.player = this.createPlayer();
 
     this.input = new InputHandler(container, {
@@ -200,7 +216,9 @@ export class GameEngine {
         } else if (
           this.phase === 'heroes' ||
           this.phase === 'maps' ||
-          this.phase === 'shrine'
+          this.phase === 'shrine' ||
+          this.phase === 'records' ||
+          this.phase === 'settings'
         ) {
           this.returnToMenu();
         }
@@ -208,6 +226,8 @@ export class GameEngine {
       onConfirmPressed: () => {
         if (
           this.phase === 'menu' ||
+          this.phase === 'maps' ||
+          this.phase === 'shrine' ||
           this.phase === 'gameover' ||
           this.phase === 'victory'
         ) {
@@ -306,11 +326,14 @@ export class GameEngine {
     this.viewWidth = width;
     this.viewHeight = height;
     this.renderer.resize(width, height);
+    this.needsRender = true;
   }
 
   // ── Public Controls & Navigation ─────────────────────────────────────────
 
-  public setPhase(next: 'menu' | 'heroes' | 'maps' | 'shrine'): void {
+  public setPhase(
+    next: 'menu' | 'heroes' | 'maps' | 'shrine' | 'records' | 'settings'
+  ): void {
     this.sound.unlock();
     this.phase = next;
     this.sound.setBgmIntensity(false);
@@ -322,6 +345,7 @@ export class GameEngine {
     this.sound.setBgmIntensity(true);
     const map = this.getCurrentMap();
     this.phase = 'playing';
+    this.runId = Date.now();
     this.endless = false;
     this.time = 0;
     this.score = 0;
@@ -430,39 +454,27 @@ export class GameEngine {
     }
   }
 
-  public toggleMute(): void {
+  public updateSettings(patch: Partial<GameSettings>): void {
     this.sound.unlock();
-    this.save.muted = !this.save.muted;
-    this.sound.setMuted(this.save.muted);
+    Object.assign(this.save, patch);
+    if (patch.quality === 'auto') this.autoQuality = 'high';
+    if (patch.screenShake === false) this.shakeIntensity = 0;
+    this.applySettings();
+    if (patch.masterVolume !== undefined || patch.sfxVolume !== undefined) {
+      this.sound.playPickup(); // let the player hear the new level
+    }
     persistSave(this.save);
     this.emitSnapshot();
   }
 
-  public toggleBgmMute(): void {
-    this.sound.unlock();
-    this.save.bgmMuted = !this.save.bgmMuted;
-    this.sound.setBgmMuted(this.save.bgmMuted);
-    persistSave(this.save);
-    this.emitSnapshot();
-  }
-
-  public toggleAimMode(): void {
-    this.save.aimMode = this.save.aimMode === 'auto' ? 'mouse' : 'auto';
-    persistSave(this.save);
-    this.emitSnapshot();
-  }
-
-  public toggleScreenShake(): void {
-    this.save.screenShake = !this.save.screenShake;
-    if (!this.save.screenShake) this.shakeIntensity = 0;
-    persistSave(this.save);
-    this.emitSnapshot();
-  }
-
-  public toggleDamageNumbers(): void {
-    this.save.showDamageNumbers = !this.save.showDamageNumbers;
-    persistSave(this.save);
-    this.emitSnapshot();
+  private applySettings(): void {
+    const s = this.save;
+    this.sound.setVolumes(
+      s.masterVolume,
+      s.muted ? 0 : s.sfxVolume,
+      s.bgmMuted ? 0 : s.bgmVolume
+    );
+    this.renderer.setQuality(s.quality === 'auto' ? this.autoQuality : s.quality);
   }
 
   public selectHeroClass(classId: HeroClassId): void {
@@ -714,18 +726,19 @@ export class GameEngine {
   // ── Game Loop ────────────────────────────────────────────────────────────
 
   private loop = (now: number): void => {
-    const rawDt = (now - this.lastFrameTime) / 1000;
+    this.rafId = requestAnimationFrame(this.loop);
+    const elapsed = now - this.lastFrameTime;
+    // Every drawn frame costs the graphics card about the same, so skip the
+    // refreshes nobody needs: fast screens, and the slow title backdrop
+    const half = this.phase === 'menu' || this.save.fpsLimit === 30;
+    if (elapsed < (half ? MIN_FRAME_MS_30 : MIN_FRAME_MS)) return;
     this.lastFrameTime = now;
-    const dt = Math.min(Math.max(rawDt, 0), MAX_DT);
+    const dt = Math.min(elapsed / 1000, MAX_DT);
 
-    if (
-      this.phase === 'menu' ||
-      this.phase === 'heroes' ||
-      this.phase === 'maps' ||
-      this.phase === 'shrine'
-    ) {
+    if (this.phase === 'menu') {
       this.updateMenu(dt);
     } else if (this.phase === 'playing') {
+      this.trackFps(elapsed);
       if (this.hitstopTimer > 0) {
         this.hitstopTimer = Math.max(0, this.hitstopTimer - dt);
         this.updateVisualOnly(dt * 0.35);
@@ -738,12 +751,36 @@ export class GameEngine {
         this.emitSnapshot();
       }
     } else {
+      if (this.shakeIntensity <= 0 && !this.needsRender) return;
       this.shakeIntensity = Math.max(0, this.shakeIntensity - dt * 28);
     }
 
+    this.needsRender = false;
     this.render();
-    this.rafId = requestAnimationFrame(this.loop);
   };
+
+  /** Counts real FPS and, on "auto" quality, steps down after 3 slow seconds. */
+  private trackFps(elapsedMs: number): void {
+    if (elapsedMs > 1000) return; // the tab was in the background
+    this.fpsFrames += 1;
+    this.fpsTime += elapsedMs;
+    if (this.fpsTime < 1000) return;
+    this.fps = Math.round((this.fpsFrames * 1000) / this.fpsTime);
+    this.fpsFrames = 0;
+    this.fpsTime = 0;
+
+    const slow = this.fps < this.save.fpsLimit * 0.8;
+    this.slowSeconds = slow ? this.slowSeconds + 1 : 0;
+    if (
+      this.save.quality === 'auto' &&
+      this.slowSeconds >= 3 &&
+      this.autoQuality !== 'low'
+    ) {
+      this.autoQuality = this.autoQuality === 'high' ? 'medium' : 'low';
+      this.slowSeconds = 0;
+      this.renderer.setQuality(this.autoQuality);
+    }
+  }
 
   private updateMenu(dt: number): void {
     this.menuTime += dt;
@@ -764,8 +801,8 @@ export class GameEngine {
     this.player.trail.push({
       x: this.player.x,
       y: this.player.y,
-      life: 0.45,
-      maxLife: 0.45,
+      life: 0.3, // starts half faded: copies this close together add up
+      maxLife: 0.8,
       angle: this.player.angle,
     });
     this.player.trail = this.player.trail
@@ -1091,7 +1128,6 @@ export class GameEngine {
           : isEcho
             ? COLORS.echoBullet
             : heroAccent,
-      trail: [{ x: startX, y: startY }],
     });
   }
 
@@ -1722,7 +1758,6 @@ export class GameEngine {
       hitIds: new Set<number>(),
       fromEnemy: true,
       color: COLORS.enemyBullet,
-      trail: [{ x, y }],
     });
   }
 
@@ -1735,10 +1770,6 @@ export class GameEngine {
       proj.life -= dt;
       proj.x += proj.vx * dt;
       proj.y += proj.vy * dt;
-      proj.trail.push({ x: proj.x, y: proj.y });
-      if (proj.trail.length > (proj.fromEnemy ? 5 : 6)) {
-        proj.trail.shift();
-      }
 
       if (
         proj.life <= 0 ||
@@ -2135,6 +2166,19 @@ export class GameEngine {
     this.lastRunShards = earned;
     this.save.soulShards += earned;
     persistSave(this.save);
+
+    // Same id after an endless continuation, so one run stays one record
+    saveRun({
+      id: this.runId,
+      heroId: this.player.classId,
+      mapId: this.save.selectedMap,
+      won: won || this.endless,
+      score: this.score,
+      time: this.time,
+      kills: this.kills,
+      level: this.player.level,
+      upgrades: { ...this.upgradeLevels },
+    });
   }
 
   private addShake(amount: number): void {
@@ -2173,7 +2217,8 @@ export class GameEngine {
       'square',
       'shard',
     ];
-    for (let i = 0; i < count; i++) {
+    const total = Math.ceil(count * this.renderer.particleDensity);
+    for (let i = 0; i < total; i++) {
       if (this.particles.length >= MAX_PARTICLES) this.particles.shift();
       const a = Math.random() * Math.PI * 2;
       const spd = speed * (0.35 + Math.random() * 0.75);
@@ -2214,7 +2259,8 @@ export class GameEngine {
   }
 
   private spawnDust(x: number, y: number, count: number, color: string): void {
-    for (let i = 0; i < count; i++) {
+    const total = Math.ceil(count * this.renderer.particleDensity);
+    for (let i = 0; i < total; i++) {
       if (this.particles.length >= MAX_PARTICLES) this.particles.shift();
       const maxLife = 0.32 + Math.random() * 0.24;
       this.particles.push({
@@ -2316,6 +2362,7 @@ export class GameEngine {
   }
 
   private emitSnapshot(): void {
+    this.needsRender = true;
     const p = this.player;
     const hero = HERO_CLASS_MAP[p.classId];
     const rechargeProgress =
@@ -2325,6 +2372,7 @@ export class GameEngine {
 
     this.callbacks.onSnapshot({
       phase: this.phase,
+      fps: this.fps,
       hp: Math.ceil(p.hp),
       maxHp: p.maxHp,
       xp: p.xp,
@@ -2368,9 +2416,17 @@ export class GameEngine {
       highScore: this.save.highScore,
       bestTime: this.save.bestTime,
       wins: this.save.wins,
+      totalRuns: this.save.totalRuns,
       isNewRecord: this.isNewRecord,
+      masterVolume: this.save.masterVolume,
+      sfxVolume: this.save.sfxVolume,
+      bgmVolume: this.save.bgmVolume,
       muted: this.save.muted,
       bgmMuted: this.save.bgmMuted,
+      brightness: this.save.brightness,
+      quality: this.save.quality,
+      fpsLimit: this.save.fpsLimit,
+      showFps: this.save.showFps,
       aimMode: this.save.aimMode,
       screenShake: this.save.screenShake,
       showDamageNumbers: this.save.showDamageNumbers,
@@ -2388,12 +2444,10 @@ export class GameEngine {
         ? ((0.3 - hpRatio) / 0.3) * (0.65 + 0.35 * Math.sin(this.time * 7))
         : 0;
 
-    this.renderer.render({
+    const state: RenderState = {
       phase: this.phase,
       time: this.time,
       menuTime: this.menuTime,
-      width: this.viewWidth,
-      height: this.viewHeight,
       cameraX: this.cameraX,
       cameraY: this.cameraY,
       shakeX,
@@ -2416,7 +2470,9 @@ export class GameEngine {
       mouseWorldX: this.input.mouseX + this.cameraX - this.viewWidth / 2,
       mouseWorldY: this.input.mouseY + this.cameraY - this.viewHeight / 2,
       mouseActive: this.input.mouseActive,
-    });
+    };
+    const still = this.phase !== 'playing' && this.phase !== 'menu';
+    this.renderer.render(state, still);
   }
 
   public destroy(): void {
@@ -2426,6 +2482,7 @@ export class GameEngine {
     }
     this.resizeObserver.disconnect();
     this.input.destroy();
+    this.renderer.destroy();
     this.sound.dispose();
   }
 }

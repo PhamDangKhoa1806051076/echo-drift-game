@@ -1,6 +1,8 @@
 import { useState } from 'react';
+import { heroArtUrl } from '../game/assets';
 import { HERO_CLASSES } from '../game/meta';
 import type { GameSnapshot, HeroClassId } from '../game/types';
+import { HeroPortrait } from './HeroPortrait';
 
 interface HeroSelectScreenProps {
   snapshot: GameSnapshot;
@@ -58,11 +60,12 @@ export function HeroSelectScreen({
           />
           <div className="showcase-visual">
             <img
-              src="/assets/player.png"
+              key={hero.id}
+              src={heroArtUrl(hero.id)}
               alt={hero.name}
-              className={`showcase-img ${!isUnlocked ? 'showcase-img--locked' : ''}`}
-              style={{ filter: isUnlocked ? hero.hueFilter : 'grayscale(1) brightness(0.45)' }}
+              className={`showcase-img ${!isUnlocked ? 'hero-img--locked' : ''}`}
             />
+            <div className="hero-ground-shadow" />
           </div>
 
           <div className="showcase-info">
@@ -121,14 +124,7 @@ export function HeroSelectScreen({
                 style={{ ['--row-accent' as string]: c.accent }}
                 onClick={() => handleRowClick(c.id)}
               >
-                <img
-                  src="/assets/player.png"
-                  alt={c.name}
-                  className="roster-thumb"
-                  style={{
-                    filter: unlocked ? c.hueFilter : 'grayscale(1) brightness(0.45)',
-                  }}
-                />
+                <HeroPortrait id={c.id} locked={!unlocked} />
                 <div className="roster-row-meta">
                   <div className="roster-row-role" style={{ color: c.accent }}>
                     {c.role}

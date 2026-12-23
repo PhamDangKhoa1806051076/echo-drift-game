@@ -7,6 +7,7 @@ interface EndScreenProps {
   onContinueEndless: () => void;
   onMenu: () => void;
   onOpenShrine: () => void;
+  onOpenRecords: () => void;
 }
 
 export function EndScreen({
@@ -15,6 +16,7 @@ export function EndScreen({
   onContinueEndless,
   onMenu,
   onOpenShrine,
+  onOpenRecords,
 }: EndScreenProps) {
   const isVictory = snapshot.phase === 'victory';
 
@@ -80,6 +82,10 @@ export function EndScreen({
         <div className="end-links-row">
           <button className="text-toggle" onClick={onOpenShrine}>
             ◈ Vào Đền Cổ nâng cấp
+          </button>
+          <span className="toggle-dot">·</span>
+          <button className="text-toggle" onClick={onOpenRecords}>
+            Thành tích
           </button>
           <span className="toggle-dot">·</span>
           <button className="text-toggle" onClick={onMenu}>

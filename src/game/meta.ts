@@ -15,7 +15,6 @@ export const HERO_CLASSES: HeroClassDefinition[] = [
     tagline: 'Linh hoạt giữa né tránh, bắn tầm xa và dư chấn Echo.',
     lore: 'Người cuối cùng mang đèn đồng hồ cát cổ bước xuống sân đá Ashen Ruins.',
     accent: '#66c4b5',
-    hueFilter: 'none',
     unlockCost: 0,
     skill: {
       name: 'Mưa Tên Echo',
@@ -39,7 +38,6 @@ export const HERO_CLASSES: HeroClassDefinition[] = [
     tagline: 'Đạn xuyên sẵn, nhịp bắn nhanh và lướt Echo liên hoàn.',
     lore: 'Chém xuyên màn tro bụi bằng song đao linh hồn và bước lướt không ngừng nghỉ.',
     accent: '#d96f66',
-    hueFilter: 'hue-rotate(155deg) saturate(1.18) brightness(1.04)',
     unlockCost: 0,
     skill: {
       name: 'Bán Nguyệt Trảm',
@@ -70,7 +68,6 @@ export const HERO_CLASSES: HeroClassDefinition[] = [
     tagline: 'Máu trâu, sóng nổ Echo rộng và cực mạnh khi gom quái.',
     lore: 'Đứng vững giữa cơn sóng quái bằng khiên ánh kim và dư chấn sấm rền.',
     accent: '#e0b35a',
-    hueFilter: 'hue-rotate(-142deg) saturate(1.22) brightness(1.08)',
     unlockCost: 0,
     skill: {
       name: 'Khiên Thần Vệ',
@@ -101,7 +98,6 @@ export const HERO_CLASSES: HeroClassDefinition[] = [
     tagline: 'Đạn lửa nổ lan sát thương và thiêu đốt kẻ địch liên tục.',
     lore: 'Triệu hồi ngọn lửa từ đáy Lò Rèn Cổ Đại, biến bầy quái thành tro tàn.',
     accent: '#e07a38',
-    hueFilter: 'hue-rotate(192deg) saturate(1.45) brightness(1.08)',
     unlockCost: 0,
     skill: {
       name: 'Vòng Thiên Thạch',
@@ -132,7 +128,6 @@ export const HERO_CLASSES: HeroClassDefinition[] = [
     tagline: 'Mỗi phát bắn làm chậm quái; chiêu cuối đóng băng cả sân đấu.',
     lore: 'Chiết xuất sương giá vĩnh cửu từ Hầm Mộ Băng để giam cầm mọi sinh vật.',
     accent: '#7cc4e8',
-    hueFilter: 'hue-rotate(30deg) saturate(1.32) brightness(1.12)',
     unlockCost: 160,
     skill: {
       name: 'Độ Không Tuyệt Đối',
@@ -163,7 +158,6 @@ export const HERO_CLASSES: HeroClassDefinition[] = [
     tagline: 'Tỉ lệ chí mạng cực cao, di chuyển nhanh và kéo quái vào tâm nổ.',
     lore: 'Ẩn mình giữa khe nứt thời gian, chỉ xuất hiện để tung đòn kết liễu.',
     accent: '#b494e8',
-    hueFilter: 'hue-rotate(92deg) saturate(1.25) brightness(1.02)',
     unlockCost: 240,
     skill: {
       name: 'Hố Đen Thời Gian',

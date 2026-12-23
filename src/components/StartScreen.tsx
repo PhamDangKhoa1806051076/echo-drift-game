@@ -1,7 +1,9 @@
+import { heroArtUrl } from '../game/assets';
 import { DUNGEON_MAP_BY_ID } from '../game/constants';
 import { HERO_CLASS_MAP } from '../game/meta';
 import type { GameSnapshot } from '../game/types';
 import { formatTime } from './format';
+import { GearButton } from './GearButton';
 
 interface StartScreenProps {
   snapshot: GameSnapshot;
@@ -9,9 +11,8 @@ interface StartScreenProps {
   onOpenHeroes: () => void;
   onOpenMaps: () => void;
   onOpenShrine: () => void;
-  onToggleMute: () => void;
-  onToggleBgm: () => void;
-  onToggleAimMode: () => void;
+  onOpenRecords: () => void;
+  onOpenSettings: () => void;
 }
 
 export function StartScreen({
@@ -20,9 +21,8 @@ export function StartScreen({
   onOpenHeroes,
   onOpenMaps,
   onOpenShrine,
-  onToggleMute,
-  onToggleBgm,
-  onToggleAimMode,
+  onOpenRecords,
+  onOpenSettings,
 }: StartScreenProps) {
   const hero = HERO_CLASS_MAP[snapshot.selectedClass];
   const map = DUNGEON_MAP_BY_ID[snapshot.selectedMap];
@@ -37,19 +37,7 @@ export function StartScreen({
           <span className="shard-label">Mảnh Linh Hồn</span>
         </div>
 
-        <div className="open-quick-toggles">
-          <button className="text-toggle" onClick={onToggleAimMode}>
-            Ngắm: <strong>{snapshot.aimMode === 'auto' ? 'Tự động' : 'Chuột'}</strong>
-          </button>
-          <span className="toggle-dot">·</span>
-          <button className="text-toggle" onClick={onToggleMute}>
-            SFX: <strong>{snapshot.muted ? 'Tắt' : 'Bật'}</strong>
-          </button>
-          <span className="toggle-dot">·</span>
-          <button className="text-toggle" onClick={onToggleBgm}>
-            Nhạc: <strong>{snapshot.bgmMuted ? 'Tắt' : 'Bật'}</strong>
-          </button>
-        </div>
+        <GearButton label="Cài đặt" onClick={onOpenSettings} />
       </header>
 
       {/* Open floating hero title & navigation — no bulky wrapper box */}
@@ -88,6 +76,11 @@ export function StartScreen({
                 <span>Đền cổ</span>
                 <small>◈</small>
               </button>
+              <button className="nav-link" onClick={onOpenRecords}>
+                <span className="nav-link-accent" style={{ background: '#cf5e55' }} />
+                <span>Thành tích</span>
+                <small>{snapshot.totalRuns}</small>
+              </button>
             </nav>
           </div>
 
@@ -118,11 +111,11 @@ export function StartScreen({
             style={{ borderColor: `${hero.accent}55` }}
           />
           <img
-            src="/assets/player.png"
+            src={heroArtUrl(hero.id)}
             alt={hero.name}
             className="spotlight-sprite"
-            style={{ filter: hero.hueFilter }}
           />
+          <div className="hero-ground-shadow" />
           <div className="spotlight-caption">
             <span style={{ color: hero.accent }}>{hero.role}</span>
             <strong>{hero.name}</strong>

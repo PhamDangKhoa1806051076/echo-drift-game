@@ -7,6 +7,7 @@ export class InputHandler {
   private onKeyDownBound: (e: KeyboardEvent) => void;
   private onKeyUpBound: (e: KeyboardEvent) => void;
   private onMouseMoveBound: (e: MouseEvent) => void;
+  private onClickBound: (e: MouseEvent) => void;
   private onBlurBound: () => void;
 
   private onDashPressed?: () => void;
@@ -40,17 +41,21 @@ export class InputHandler {
     this.onKeyDownBound = this.handleKeyDown.bind(this);
     this.onKeyUpBound = this.handleKeyUp.bind(this);
     this.onMouseMoveBound = this.handleMouseMove.bind(this);
+    this.onClickBound = this.handleClick.bind(this);
     this.onBlurBound = this.handleBlur.bind(this);
 
     window.addEventListener('keydown', this.onKeyDownBound);
     window.addEventListener('keyup', this.onKeyUpBound);
     this.element.addEventListener('mousemove', this.onMouseMoveBound);
+    this.element.addEventListener('click', this.onClickBound);
     window.addEventListener('blur', this.onBlurBound);
   }
 
   private handleKeyDown(e: KeyboardEvent): void {
     const code = e.code;
+    // A focused settings slider needs the arrow keys for itself
     if (
+      !(e.target instanceof HTMLInputElement) &&
       [
         'ArrowUp',
         'ArrowDown',
@@ -77,7 +82,8 @@ export class InputHandler {
       } else if (code === 'KeyP' || code === 'Escape') {
         this.onPausePressed?.();
       } else if (code === 'Enter') {
-        this.onConfirmPressed?.();
+        // A button reached with Tab takes Enter for itself
+        if (!(e.target instanceof HTMLButtonElement)) this.onConfirmPressed?.();
       } else if (code === 'Digit1') {
         this.onSelectUpgrade?.(0);
       } else if (code === 'Digit2') {
@@ -97,6 +103,12 @@ export class InputHandler {
     this.mouseX = e.clientX - rect.left;
     this.mouseY = e.clientY - rect.top;
     this.mouseActive = true;
+  }
+
+  /** A button pressed with the mouse hands Enter back to the game. */
+  private handleClick(e: MouseEvent): void {
+    const focused = document.activeElement;
+    if (e.detail > 0 && focused instanceof HTMLButtonElement) focused.blur();
   }
 
   private handleBlur(): void {
@@ -123,6 +135,7 @@ export class InputHandler {
     window.removeEventListener('keydown', this.onKeyDownBound);
     window.removeEventListener('keyup', this.onKeyUpBound);
     this.element.removeEventListener('mousemove', this.onMouseMoveBound);
+    this.element.removeEventListener('click', this.onClickBound);
     window.removeEventListener('blur', this.onBlurBound);
   }
 }

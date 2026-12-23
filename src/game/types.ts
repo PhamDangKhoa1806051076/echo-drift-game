@@ -3,6 +3,8 @@ export type GamePhase =
   | 'heroes'
   | 'maps'
   | 'shrine'
+  | 'records'
+  | 'settings'
   | 'playing'
   | 'paused'
   | 'levelup'
@@ -10,6 +12,23 @@ export type GamePhase =
   | 'gameover';
 
 export type AimMode = 'auto' | 'mouse';
+
+export type QualityLevel = 'high' | 'medium' | 'low';
+
+export interface GameSettings {
+  masterVolume: number; // 0..1
+  sfxVolume: number; // 0..1
+  bgmVolume: number; // 0..1
+  muted: boolean; // SFX
+  bgmMuted: boolean;
+  brightness: number; // 1 = original picture
+  quality: 'auto' | QualityLevel;
+  fpsLimit: 60 | 30; // 30 roughly halves the load on the graphics card
+  showFps: boolean;
+  aimMode: AimMode;
+  screenShake: boolean;
+  showDamageNumbers: boolean;
+}
 
 export type HeroClassId =
   | 'ranger'
@@ -100,7 +119,6 @@ export interface HeroClassDefinition {
   tagline: string;
   lore: string;
   accent: string;
-  hueFilter: string;
   unlockCost: number; // 0 = starter unlocked
   skill: {
     name: string;
@@ -221,7 +239,6 @@ export interface Projectile {
   hitIds: Set<number>;
   fromEnemy: boolean;
   color: string;
-  trail: Array<{ x: number; y: number }>;
 }
 
 export interface Enemy {
@@ -357,16 +374,11 @@ export interface UpgradeChoice {
   icon: string;
 }
 
-export interface SaveData {
+export interface SaveData extends GameSettings {
   highScore: number;
   bestTime: number;
   wins: number;
   totalRuns: number;
-  muted: boolean;
-  bgmMuted: boolean;
-  aimMode: AimMode;
-  screenShake: boolean;
-  showDamageNumbers: boolean;
   selectedClass: HeroClassId;
   unlockedClasses: HeroClassId[];
   selectedMap: DungeonMapId;
@@ -389,8 +401,9 @@ export interface BannerAlert {
   life: number;
 }
 
-export interface GameSnapshot {
+export interface GameSnapshot extends GameSettings {
   phase: GamePhase;
+  fps: number;
   hp: number;
   maxHp: number;
   xp: number;
@@ -435,13 +448,8 @@ export interface GameSnapshot {
   highScore: number;
   bestTime: number;
   wins: number;
+  totalRuns: number;
   isNewRecord: boolean;
-  // Settings
-  muted: boolean;
-  bgmMuted: boolean;
-  aimMode: AimMode;
-  screenShake: boolean;
-  showDamageNumbers: boolean;
 }
 
 export interface GameCallbacks {

@@ -4,12 +4,17 @@ import { HeroSelectScreen } from './components/HeroSelectScreen';
 import { Hud } from './components/Hud';
 import { MapSelectScreen } from './components/MapSelectScreen';
 import { PauseModal } from './components/PauseModal';
+import { RecordsScreen } from './components/RecordsScreen';
+import { SettingsScreen } from './components/SettingsScreen';
 import { ShrineScreen } from './components/ShrineScreen';
 import { StartScreen } from './components/StartScreen';
 import { UpgradeModal } from './components/UpgradeModal';
+import { loadGameImages } from './game/assets';
 import { GameEngine } from './game/engine';
+import { loadSave } from './game/storage';
 import type {
   DungeonMapId,
+  GameSettings,
   GameSnapshot,
   HeroClassId,
   MetaUpgradeId,
@@ -27,13 +32,17 @@ export function App() {
     const container = containerRef.current;
     if (!canvas || !container) return;
 
-    const engine = new GameEngine(canvas, container, {
-      onSnapshot: (next) => setSnapshot(next),
+    let cancelled = false;
+    void Promise.all([loadGameImages(), loadSave()]).then(([images, save]) => {
+      if (cancelled) return;
+      engineRef.current = new GameEngine(canvas, container, images, save, {
+        onSnapshot: setSnapshot,
+      });
     });
-    engineRef.current = engine;
 
     return () => {
-      engine.destroy();
+      cancelled = true;
+      engineRef.current?.destroy();
       engineRef.current = null;
     };
   }, []);
@@ -44,17 +53,15 @@ export function App() {
   const handleOpenHeroes = () => engineRef.current?.setPhase('heroes');
   const handleOpenMaps = () => engineRef.current?.setPhase('maps');
   const handleOpenShrine = () => engineRef.current?.setPhase('shrine');
+  const handleOpenRecords = () => engineRef.current?.setPhase('records');
+  const handleOpenSettings = () => engineRef.current?.setPhase('settings');
   const handlePauseToggle = () => {
     const engine = engineRef.current;
     if (!engine || !snapshot) return;
     engine.setPaused(snapshot.phase !== 'paused');
   };
-  const handleToggleMute = () => engineRef.current?.toggleMute();
-  const handleToggleBgm = () => engineRef.current?.toggleBgmMute();
-  const handleToggleAimMode = () => engineRef.current?.toggleAimMode();
-  const handleToggleShake = () => engineRef.current?.toggleScreenShake();
-  const handleToggleDamageNumbers = () =>
-    engineRef.current?.toggleDamageNumbers();
+  const handleChangeSettings = (patch: Partial<GameSettings>) =>
+    engineRef.current?.updateSettings(patch);
   const handleSelectClass = (id: HeroClassId) =>
     engineRef.current?.selectHeroClass(id);
   const handleUnlockClass = (id: HeroClassId) =>
@@ -71,16 +78,21 @@ export function App() {
   const handleActivateOverdrive = () =>
     engineRef.current?.activateOverdrive();
 
+  const aiming =
+    snapshot?.phase === 'playing' && snapshot.aimMode === 'mouse';
+  const brightness = snapshot?.brightness ?? 1;
+
   return (
     <div
       ref={containerRef}
-      className={`game-shell ${
-        snapshot?.phase === 'playing' && snapshot.aimMode === 'mouse'
-          ? 'game-shell--aiming'
-          : ''
+      className={`game-shell ${aiming ? 'game-shell--aiming' : ''} ${
+        brightness !== 1 ? 'game-shell--tuned' : ''
       }`}
+      style={{ ['--brightness' as string]: brightness }}
     >
       <canvas ref={canvasRef} className="game-canvas" />
+
+      {!snapshot && <div className="loading-screen">Đang tải…</div>}
 
       {snapshot?.phase === 'menu' && (
         <StartScreen
@@ -89,9 +101,8 @@ export function App() {
           onOpenHeroes={handleOpenHeroes}
           onOpenMaps={handleOpenMaps}
           onOpenShrine={handleOpenShrine}
-          onToggleMute={handleToggleMute}
-          onToggleBgm={handleToggleBgm}
-          onToggleAimMode={handleToggleAimMode}
+          onOpenRecords={handleOpenRecords}
+          onOpenSettings={handleOpenSettings}
         />
       )}
 
@@ -124,6 +135,18 @@ export function App() {
         />
       )}
 
+      {snapshot?.phase === 'records' && (
+        <RecordsScreen snapshot={snapshot} onBack={handleMenu} />
+      )}
+
+      {snapshot?.phase === 'settings' && (
+        <SettingsScreen
+          snapshot={snapshot}
+          onChange={handleChangeSettings}
+          onBack={handleMenu}
+        />
+      )}
+
       {snapshot &&
         (snapshot.phase === 'playing' ||
           snapshot.phase === 'paused' ||
@@ -131,9 +154,6 @@ export function App() {
           <Hud
             snapshot={snapshot}
             onTogglePause={handlePauseToggle}
-            onToggleMute={handleToggleMute}
-            onToggleBgm={handleToggleBgm}
-            onToggleAimMode={handleToggleAimMode}
             onTriggerSkill={handleTriggerSkill}
             onActivateOverdrive={handleActivateOverdrive}
           />
@@ -155,11 +175,7 @@ export function App() {
           onResume={() => engineRef.current?.setPaused(false)}
           onRestart={handleStart}
           onMenu={handleMenu}
-          onToggleMute={handleToggleMute}
-          onToggleBgm={handleToggleBgm}
-          onToggleAimMode={handleToggleAimMode}
-          onToggleShake={handleToggleShake}
-          onToggleDamageNumbers={handleToggleDamageNumbers}
+          onChangeSettings={handleChangeSettings}
         />
       )}
 
@@ -171,6 +187,7 @@ export function App() {
             onContinueEndless={handleContinueEndless}
             onMenu={handleMenu}
             onOpenShrine={handleOpenShrine}
+            onOpenRecords={handleOpenRecords}
           />
         )}
     </div>

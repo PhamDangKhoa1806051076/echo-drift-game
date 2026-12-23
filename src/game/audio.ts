@@ -1,23 +1,29 @@
+/**
+ * Slider position (0..1) to loudness. Squared because hearing is not linear;
+ * the default 70% equals the mix the sounds were tuned for, 100% is twice that.
+ */
+function sliderGain(volume: number): number {
+  return volume * volume * 2.04;
+}
+
 export class SoundEngine {
   private ctx: AudioContext | null = null;
-  private muted: boolean;
-  private bgmMuted: boolean;
+  private masterVolume = 1;
+  private sfxVolume = 1;
+  private bgmVolume = 1;
   private xpCombo = 0;
   private lastXpTime = 0;
-  private lastShotTime = 0;
-  private lastHitTime = 0;
+  private lastPlayed: Record<string, number> = {};
 
-  // Ambient dark-fantasy BGM nodes
-  private bgmStarted = false;
-  private bgmMasterGain: GainNode | null = null;
+  // sources -> sfxBus / bgmBus -> masterBus -> limiter -> speakers
+  private masterBus!: GainNode;
+  private sfxBus!: GainNode;
+  private bgmBus!: GainNode;
+
+  // Ambient dark-fantasy BGM
   private bgmTimer: number | null = null;
   private bgmStep = 0;
   private bgmPlaying = false;
-
-  constructor(muted = false, bgmMuted = false) {
-    this.muted = muted;
-    this.bgmMuted = bgmMuted;
-  }
 
   public unlock(): void {
     if (!this.ctx) {
@@ -25,52 +31,59 @@ export class SoundEngine {
         window.AudioContext ||
         (window as unknown as { webkitAudioContext: typeof AudioContext })
           .webkitAudioContext;
-      if (AudioCtx) {
-        this.ctx = new AudioCtx();
-      }
+      if (AudioCtx) this.start(new AudioCtx());
     }
-    if (this.ctx && this.ctx.state === 'suspended') {
+    if (this.ctx?.state === 'suspended') {
       void this.ctx.resume();
     }
-    if (this.ctx && !this.bgmStarted) {
-      this.startAmbientBgm();
-    }
-    this.syncBgmGain();
   }
 
-  public setMuted(muted: boolean): void {
-    this.muted = muted;
+  private start(ctx: AudioContext): void {
+    this.ctx = ctx;
+    // Only touches peaks near full scale, so many sounds at once never crackle
+    const limiter = ctx.createDynamicsCompressor();
+    limiter.threshold.value = -1;
+    limiter.knee.value = 0;
+    limiter.ratio.value = 20;
+    limiter.connect(ctx.destination);
+
+    this.masterBus = ctx.createGain();
+    this.sfxBus = ctx.createGain();
+    this.bgmBus = ctx.createGain();
+    this.bgmBus.gain.value = 0; // fades in
+    this.masterBus.connect(limiter);
+    this.sfxBus.connect(this.masterBus);
+    this.bgmBus.connect(this.masterBus);
+    this.masterBus.gain.value = sliderGain(this.masterVolume);
+    this.sfxBus.gain.value = sliderGain(this.sfxVolume);
+    this.syncGains();
+    this.startAmbientBgm(ctx);
   }
 
-  public setBgmMuted(bgmMuted: boolean): void {
-    this.bgmMuted = bgmMuted;
-    this.syncBgmGain();
+  /** Slider positions, 0..1. */
+  public setVolumes(master: number, sfx: number, bgm: number): void {
+    this.masterVolume = master;
+    this.sfxVolume = sfx;
+    this.bgmVolume = bgm;
+    this.syncGains();
   }
 
   public setBgmIntensity(activeGameplay: boolean): void {
     this.bgmPlaying = activeGameplay;
-    this.syncBgmGain();
+    this.syncGains();
   }
 
-  public isMuted(): boolean {
-    return this.muted;
+  private syncGains(): void {
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    const bgm = sliderGain(this.bgmVolume) * (this.bgmPlaying ? 0.085 : 0.032);
+    this.masterBus.gain.setTargetAtTime(sliderGain(this.masterVolume), now, 0.02);
+    this.sfxBus.gain.setTargetAtTime(sliderGain(this.sfxVolume), now, 0.02);
+    this.bgmBus.gain.setTargetAtTime(bgm, now, 0.2);
   }
 
-  private syncBgmGain(): void {
-    if (!this.ctx || !this.bgmMasterGain) return;
-    const target = this.bgmMuted ? 0 : this.bgmPlaying ? 0.085 : 0.032;
-    this.bgmMasterGain.gain.setTargetAtTime(target, this.ctx.currentTime, 0.25);
-  }
-
-  private startAmbientBgm(): void {
-    const ctx = this.ctx;
-    if (!ctx || this.bgmStarted) return;
-    this.bgmStarted = true;
-
-    const master = ctx.createGain();
-    master.gain.setValueAtTime(0, ctx.currentTime);
-    master.connect(ctx.destination);
-    this.bgmMasterGain = master;
+  private startAmbientBgm(ctx: AudioContext): void {
+    const master = this.bgmBus;
 
     // Warm low twilight drone (D2 + A2 filtered triangle/sine)
     const droneFilter = ctx.createBiquadFilter();
@@ -94,7 +107,8 @@ export class SoundEngine {
     const pattern = [0, 3, 2, 4, 1, 3, 5, 2];
 
     this.bgmTimer = window.setInterval(() => {
-      if (!this.ctx || this.ctx.state !== 'running' || this.bgmMuted) return;
+      if (!this.ctx || this.ctx.state !== 'running') return;
+      if (this.bgmVolume === 0 || this.masterVolume === 0) return;
       const now = this.ctx.currentTime;
       const noteIdx = pattern[this.bgmStep % pattern.length];
       this.bgmStep += 1;
@@ -131,18 +145,22 @@ export class SoundEngine {
   }
 
   private getReadyCtx(): AudioContext | null {
-    if (this.muted) return null;
-    if (!this.ctx) return null;
-    if (this.ctx.state !== 'running') return null;
-    return this.ctx;
+    if (this.sfxVolume === 0 || this.masterVolume === 0) return null;
+    return this.ctx?.state === 'running' ? this.ctx : null;
+  }
+
+  /** True when `name` already played less than `gap` seconds ago. */
+  private tooSoon(name: string, now: number, gap: number): boolean {
+    if (now - (this.lastPlayed[name] ?? -1) < gap) return true;
+    this.lastPlayed[name] = now;
+    return false;
   }
 
   public playShoot(isEcho = false): void {
     const ctx = this.getReadyCtx();
     if (!ctx) return;
     const now = ctx.currentTime;
-    if (!isEcho && now - this.lastShotTime < 0.055) return;
-    this.lastShotTime = now;
+    if (this.tooSoon(isEcho ? 'echoShot' : 'shot', now, 0.055)) return;
 
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
@@ -155,7 +173,7 @@ export class SoundEngine {
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
 
     osc.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(this.sfxBus);
     osc.start(now);
     osc.stop(now + 0.095);
   }
@@ -164,8 +182,7 @@ export class SoundEngine {
     const ctx = this.getReadyCtx();
     if (!ctx) return;
     const now = ctx.currentTime;
-    if (!killed && now - this.lastHitTime < 0.04) return;
-    this.lastHitTime = now;
+    if (this.tooSoon(killed ? 'kill' : 'hit', now, 0.04)) return;
 
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
@@ -177,7 +194,7 @@ export class SoundEngine {
     gain.gain.exponentialRampToValueAtTime(0.001, now + (killed ? 0.11 : 0.055));
 
     osc.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(this.sfxBus);
     osc.start(now);
     osc.stop(now + (killed ? 0.12 : 0.06));
   }
@@ -203,7 +220,7 @@ export class SoundEngine {
 
     osc.connect(filter);
     filter.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(this.sfxBus);
     osc.start(now);
     osc.stop(now + 0.21);
   }
@@ -223,7 +240,7 @@ export class SoundEngine {
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.36);
 
     osc.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(this.sfxBus);
     osc.start(now);
     osc.stop(now + 0.38);
 
@@ -238,7 +255,7 @@ export class SoundEngine {
     chimeGain.gain.exponentialRampToValueAtTime(0.001, now + 0.3);
 
     chime.connect(chimeGain);
-    chimeGain.connect(ctx.destination);
+    chimeGain.connect(this.sfxBus);
     chime.start(now);
     chime.stop(now + 0.32);
   }
@@ -257,7 +274,7 @@ export class SoundEngine {
       gain.gain.setValueAtTime(0.085, now + i * 0.04);
       gain.gain.exponentialRampToValueAtTime(0.001, now + 0.72);
       osc.connect(gain);
-      gain.connect(ctx.destination);
+      gain.connect(this.sfxBus);
       osc.start(now + i * 0.04);
       osc.stop(now + 0.75);
     });
@@ -267,6 +284,7 @@ export class SoundEngine {
     const ctx = this.getReadyCtx();
     if (!ctx) return;
     const now = ctx.currentTime;
+    if (this.tooSoon('pickup', now, 0.15)) return;
     [660, 990].forEach((f, i) => {
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
@@ -275,7 +293,7 @@ export class SoundEngine {
       gain.gain.setValueAtTime(0.07, now + i * 0.055);
       gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.055 + 0.16);
       osc.connect(gain);
-      gain.connect(ctx.destination);
+      gain.connect(this.sfxBus);
       osc.start(now + i * 0.055);
       osc.stop(now + i * 0.055 + 0.18);
     });
@@ -285,6 +303,7 @@ export class SoundEngine {
     const ctx = this.getReadyCtx();
     if (!ctx) return;
     const now = ctx.currentTime;
+    if (this.tooSoon('xp', now, 0.035)) return;
 
     if (now - this.lastXpTime < 0.45) {
       this.xpCombo = Math.min(10, this.xpCombo + 1);
@@ -304,7 +323,7 @@ export class SoundEngine {
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
 
     osc.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(this.sfxBus);
     osc.start(now);
     osc.stop(now + 0.1);
   }
@@ -324,7 +343,7 @@ export class SoundEngine {
       gain.gain.setValueAtTime(0.09, t);
       gain.gain.exponentialRampToValueAtTime(0.001, t + 0.24);
       osc.connect(gain);
-      gain.connect(ctx.destination);
+      gain.connect(this.sfxBus);
       osc.start(t);
       osc.stop(t + 0.26);
     });
@@ -345,7 +364,7 @@ export class SoundEngine {
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
 
     osc.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(this.sfxBus);
     osc.start(now);
     osc.stop(now + 0.26);
   }
@@ -372,7 +391,7 @@ export class SoundEngine {
 
       osc.connect(filter);
       filter.connect(gain);
-      gain.connect(ctx.destination);
+      gain.connect(this.sfxBus);
       osc.start(t);
       osc.stop(t + 0.52);
     });
@@ -393,7 +412,7 @@ export class SoundEngine {
       gain.gain.setValueAtTime(0.11, t);
       gain.gain.exponentialRampToValueAtTime(0.001, t + 0.55);
       osc.connect(gain);
-      gain.connect(ctx.destination);
+      gain.connect(this.sfxBus);
       osc.start(t);
       osc.stop(t + 0.58);
     });
@@ -420,7 +439,7 @@ export class SoundEngine {
       gain.gain.exponentialRampToValueAtTime(0.001, t + 0.35);
       osc.connect(filter);
       filter.connect(gain);
-      gain.connect(ctx.destination);
+      gain.connect(this.sfxBus);
       osc.start(t);
       osc.stop(t + 0.37);
     });
