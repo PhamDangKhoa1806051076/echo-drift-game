@@ -197,6 +197,13 @@
 - [x] **Giáp cơ bản (`meta.ts`):** Mức chuẩn `50` (*Ashen Duelist* `50` + `8%` giảm ST), trâu nhất (*Gilded Warden* `85` + `16%`), khá (*Frost Alchemist* `55` + `6%`), nhẹ (*Chrono Ranger* `45`), mỏng (*Ember Pyromancer* `25`), không giáp (*Void Stalker* `0`). Hiển thị trực tiếp ở màn Chọn nhân vật và trên HUD (`+X` xanh + dải chắn dưới thanh HP).
 - [x] **Thùng gỗ phá được (`assets.ts`, `engine.ts`, `renderer.ts`):** Sprite vẽ sẵn `bakeCrate` (nẹp sắt + đinh đồng, Y-sort 2.5D), bắt đầu với `12` thùng rải rác trong đấu trường, tự hồi thêm mỗi `14s` (tối đa `14` thùng). Phá bằng mọi đòn đánh/Echo/kỹ năng `[F]` để rơi ngẫu nhiên **XP (`42%`)**, **Bình Máu (`28%`)**, hoặc **Hộp Giáp (`30%`, `⛨`, `+30` lá chắn)**.
 
+### V3.7 — Đã Hoàn Thành Trên Nhánh `feat/v3.7-solid-clean-refactor`: Tái Cấu Trúc SOLID / OOP
+- [x] **`src/game/combatStrategies.ts` (Strategy Pattern — OCP & DIP):** Tách toàn bộ đòn đánh thường & kỹ năng `[F]` của 6 lớp nhân vật thành registry `COMBAT_STRATEGIES` dùng interface hẹp `HeroCombatContext`. Thêm nhân vật mới sau này chỉ cần đăng ký 1 strategy, không sửa `engine.ts`.
+- [x] **`src/game/crateSystem.ts` (SRP & DIP):** Đóng gói vòng đời thùng gỗ phá được (`CrateSystem`: sinh thùng, hồi thùng, sát thương, rung, rơi đồ XP/Máu/Giáp) qua `CrateSystemHooks`.
+- [x] **`src/game/hazardSystem.ts` (SRP & DIP):** Đóng gói vùng cháy & bình băng bẫy (`HazardSystem`: giới hạn pool, kích hoạt bẫy, đóng băng, lan lửa) qua `HazardSystemHooks`.
+- [x] **`src/game/playerFactory.ts` (Factory & Pure Helpers):** Tách `createInitialPlayer`, `calcXpToNext`, `resolvePillarCollision`, `clampToArena`, `rollPlayerDamage`.
+- [x] **`src/game/engine.ts` gọn nhẹ hơn (`3,557` → `2,932` dòng, `-625` dòng):** Đóng vai trò điều phối vòng lặp & state machine sạch sẽ.
+
 ### ▶ VIỆC LÀM TIẾP THEO — Cân Bằng Thực Chiến & Mở Rộng V3.5/V4
 
 > **Yêu cầu:** mỗi nhân vật có cơ chế khác nhau, không phải ai cũng đánh bằng cách bắn. Cách đánh quái cũng khác nhau. Tìm hiểu các game hầm ngục, game idle, sinh tồn 2D và Soul Knight để tham khảo, không sao chép.

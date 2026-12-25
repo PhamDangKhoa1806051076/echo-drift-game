@@ -22,16 +22,26 @@ import {
   PLAYER_BASE,
   TARGET_SURVIVAL_SECONDS,
 } from './constants';
+import { COMBAT_STRATEGIES } from './combatStrategies';
+import type { HeroCombatContext, ProjectileExtras } from './combatStrategies';
+import { CrateSystem } from './crateSystem';
 import { saveRun } from './database';
+import { HazardSystem } from './hazardSystem';
 import { InputHandler } from './input';
 import {
   HERO_CLASS_MAP,
   META_UPGRADES,
-  applyMetaUpgrades,
   createInitialMetaLevels,
   getMetaUpgradeCost,
   getTotalMetaSpent,
 } from './meta';
+import {
+  calcXpToNext,
+  clampToArena,
+  createInitialPlayer,
+  resolvePillarCollision,
+  rollPlayerDamage,
+} from './playerFactory';
 import { GameRenderer } from './renderer';
 import { persistSave } from './storage';
 import type {
@@ -147,7 +157,6 @@ export class GameEngine {
 
   private spawnTimer = 0.8;
   private swarmTimer = 10;
-  private crateSpawnTimer = 12;
   private miniBossSpawned = false;
   private finalBossSpawned = false;
   private nextEndlessBossTime = FINAL_BOSS_TIME_SECONDS + 120;
@@ -159,8 +168,9 @@ export class GameEngine {
 
   private player: Player;
   private echos: EchoClone[] = [];
-  private hazards: HazardZone[] = [];
-  private crates: Crate[] = [];
+  private hazards: HazardSystem;
+  private crates: CrateSystem;
+  private combatContext: HeroCombatContext;
   private shockwaves: Shockwave[] = [];
   private projectiles: Projectile[] = [];
   private enemies: Enemy[] = [];
@@ -189,7 +199,66 @@ export class GameEngine {
       this.needsRender = true;
     });
     this.applySettings();
+    this.crates = new CrateSystem({
+      nextId: () => this.nextEntityId++,
+      spawnBurst: (x, y, color, count, speed) => this.spawnBurst(x, y, color, count, speed),
+      spawnXpOrb: (x, y, vx, vy, value) =>
+        this.xpOrbs.push({
+          x,
+          y,
+          vx,
+          vy,
+          value,
+          radius: 6,
+          color: COLORS.xpSmall,
+          bobOffset: Math.random() * Math.PI * 2,
+        }),
+      spawnPickup: (x, y, kind) => this.spawnPickup(x, y, kind),
+      playHit: (killed) => this.sound.playHit(killed),
+    });
+    this.hazards = new HazardSystem({
+      nextId: () => this.nextEntityId++,
+      getPlayer: () => this.player,
+      getEnemies: () => this.enemies,
+      damageEnemy: (e, dmg, fromEcho, isCrit, color, pierce) =>
+        this.damageEnemy(e, dmg, fromEcho, isCrit, color, pierce),
+      damageCratesInRadius: (x, y, r, dmg) => this.crates.damageInRadius(x, y, r, dmg),
+      spawnShockwave: (x, y, r, color, lw) => this.spawnShockwave(x, y, r, color, lw),
+      spawnBurst: (x, y, color, count, speed) => this.spawnBurst(x, y, color, count, speed),
+      spawnDust: (x, y, count, color) => this.spawnDust(x, y, count, color),
+      spawnFlare: (x, y, a, r, color, kind) => this.spawnFlare(x, y, a, r, color, kind),
+      spawnFloatingText: (x, y, t, color, size) => this.spawnFloatingText(x, y, t, color, size),
+      playEchoBlast: () => this.sound.playEchoBlast(),
+    });
     this.player = this.createPlayer();
+    const engineSelf = this;
+    this.combatContext = {
+      get player() {
+        return engineSelf.player;
+      },
+      get enemies() {
+        return engineSelf.enemies;
+      },
+      spawnProjectile: (ox, oy, a, dmg, isEcho, pierce, extra) =>
+        this.spawnPlayerProjectile(ox, oy, a, dmg, isEcho, pierce, extra),
+      spawnFrostFlask: (x, y, dmg, max) => this.hazards.spawnFrostFlask(x, y, dmg, max),
+      damageEnemy: (e, dmg, fromEcho, isCrit, color, pierce) =>
+        this.damageEnemy(e, dmg, fromEcho, isCrit, color, pierce),
+      damageCratesInRadius: (x, y, r, dmg) => this.crates.damageInRadius(x, y, r, dmg),
+      clearEnemyBullets: (x, y, r) => this.clearEnemyBullets(x, y, r),
+      spawnShockwave: (x, y, r, color, lw) => this.spawnShockwave(x, y, r, color, lw),
+      spawnBurst: (x, y, color, count, speed) => this.spawnBurst(x, y, color, count, speed),
+      spawnDust: (x, y, count, color) => this.spawnDust(x, y, count, color),
+      spawnFlare: (x, y, a, r, color, kind) => this.spawnFlare(x, y, a, r, color, kind),
+      spawnFloatingText: (x, y, t, color, size) => this.spawnFloatingText(x, y, t, color, size),
+      addShake: (amt) => this.addShake(amt),
+      playShoot: (isEcho) => this.sound.playShoot(isEcho),
+      playDash: () => this.sound.playDash(),
+      playHit: (killed) => this.sound.playHit(killed),
+      playPickup: () => this.sound.playPickup(),
+      playEchoBlast: () => this.sound.playEchoBlast(),
+      playOverdrive: () => this.sound.playOverdrive(),
+    };
 
     this.input = new InputHandler(container, {
       onDashPressed: () => {
@@ -264,117 +333,11 @@ export class GameEngine {
   }
 
   private createPlayer(): Player {
-    const classId = this.save.selectedClass;
-    const hero = HERO_CLASS_MAP[classId];
-    const p: Player = {
-      classId,
-      attack: hero.attack,
-      x: ARENA_WIDTH / 2,
-      y: ARENA_HEIGHT / 2,
-      vx: 0,
-      vy: 0,
-      angle: -Math.PI / 2,
-      radius: PLAYER_BASE.radius,
-      hp: PLAYER_BASE.maxHp,
-      maxHp: PLAYER_BASE.maxHp,
-      speed: PLAYER_BASE.speed,
-      damage: PLAYER_BASE.damage,
-      fireRate: PLAYER_BASE.fireRate,
-      fireTimer: 0.15,
-      projectileSpeed: PLAYER_BASE.projectileSpeed,
-      projectileCount: PLAYER_BASE.projectileCount,
-      pierce: PLAYER_BASE.pierce,
-      critChance: PLAYER_BASE.critChance,
-      critMultiplier: PLAYER_BASE.critMultiplier,
-      splashRadius: 0,
-      slowOnHit: 0,
-      burnOnHit: 0,
-      echoNovaOnDetonate: false,
-      magnetRange: PLAYER_BASE.magnetRange,
-      xpMultiplier: 1,
-      xp: 0,
-      xpToNext: this.calcXpToNext(1),
-      level: 1,
-      invulnTimer: 0,
-      hitFlash: 0,
-      attackComboStep: 0,
-      bowCharge: 0,
-      lastBowCharge: 0,
-      shieldBlocks: 0,
-      hammerCharged: false,
-      dashTrailTimer: 0,
-      dashHitIds: new Set<number>(),
-      armor: 0,
-      shieldHp: 0,
-      maxShieldHp: 0,
-      shieldRegenDelay: 0,
-      thorns: 0,
-      lifesteal: 0,
-      dashDistanceMult: 1,
-      dashInvulnBonus: 0,
-      ambushTimer: 0,
-      ambushCritBonus: 0,
-      executeThreshold: 0,
-      casterEchoZone: 0,
-      elementalDmgMult: 1,
-      bowDrawSpeed: 1,
-      bowMaxChargeBonus: 0.75,
-      bowChargeExplode: false,
-      meleeRangeMult: 1,
-      duelistWhirlMult: 1.45,
-      duelistDashRefund: 0.06,
-      duelistDashDamageMult: 1.15,
-      duelistDoubleWhirl: false,
-      wardenSlamRadiusMult: 1,
-      wardenKnockbackMult: 1,
-      wardenShieldArcCos: 0.42,
-      wardenReflectMult: 1.15,
-      wardenBlocksNeeded: 3,
-      wardenAftershock: 0,
-      wardenAegisHeal: false,
-      pyroPoolRadiusMult: 1,
-      pyroPoolDurationBonus: 0,
-      pyroBurnDamageMult: 1,
-      pyroSpreadRadiusMult: 1,
-      pyroCataclysm: false,
-      frostMaxFlasksBonus: 0,
-      frostFlaskRadiusMult: 1,
-      frostShatterBonus: 0.45,
-      frostFreezeDuration: 1.8,
-      frostPermafrost: false,
-      voidMarkDamageMult: 1,
-      voidMarkDuration: 5.0,
-      voidSwapRadiusMult: 1,
-      voidMarkRefund: 0.25,
-      voidChainMark: false,
-      skillTimer: 0,
-      skillMaxCooldown: hero.skill.cooldown,
-      castTimer: 0,
-      stepTimer: 0,
-      squashX: 1,
-      squashY: 1,
-      facingScale: 1,
-      levelUpGlow: 0,
-      dashTimer: 0,
-      dashDirX: 0,
-      dashDirY: -1,
-      dashCooldown: 0,
-      dashMaxCooldown: PLAYER_BASE.dashCooldown,
-      dashCharges: PLAYER_BASE.dashMaxCharges,
-      dashMaxCharges: PLAYER_BASE.dashMaxCharges,
-      dashRechargeTimer: 0,
-      echoDamageMultiplier: 1,
-      echoRadiusMultiplier: 1,
-      trail: [],
-    };
-    hero.apply(p);
-    applyMetaUpgrades(p, this.save.metaLevels);
-    p.xpMultiplier *= this.getCurrentMap().xpRewardMult;
-    return p;
+    return createInitialPlayer(this.save, this.getCurrentMap());
   }
 
   private calcXpToNext(level: number): number {
-    return 45 + (level - 1) * 30 + Math.floor(Math.pow(level - 1, 1.45) * 10);
+    return calcXpToNext(level);
   }
 
   private handleResize(): void {
@@ -423,7 +386,6 @@ export class GameEngine {
 
     this.spawnTimer = 0.65;
     this.swarmTimer = 14;
-    this.crateSpawnTimer = 14;
     this.miniBossSpawned = false;
     this.finalBossSpawned = false;
     this.nextEndlessBossTime = FINAL_BOSS_TIME_SECONDS + 120;
@@ -433,8 +395,8 @@ export class GameEngine {
     this.cameraY = this.player.y;
 
     this.echos = [];
-    this.hazards = [];
-    this.crates = [];
+    this.hazards.reset();
+    this.crates.reset();
     this.shockwaves = [];
     this.projectiles = [];
     this.enemies = [];
@@ -457,9 +419,7 @@ export class GameEngine {
       this.spawnEnemy('chaser', 380 + i * 28);
     }
     // Populate arena with breakable wooden loot crates
-    for (let i = 0; i < 12; i++) {
-      this.spawnCrate();
-    }
+    this.crates.populate(this.player, map.pillars, 12);
 
     this.save.totalRuns += 1;
     persistSave(this.save);
@@ -487,8 +447,8 @@ export class GameEngine {
     this.phase = 'menu';
     this.sound.setBgmIntensity(false);
     this.echos = [];
-    this.hazards = [];
-    this.crates = [];
+    this.hazards.reset();
+    this.crates.reset();
     this.shockwaves = [];
     this.projectiles = [];
     this.enemies = [];
@@ -646,97 +606,9 @@ export class GameEngine {
     p.squashY = 0.78;
     const hero = HERO_CLASS_MAP[p.classId];
 
-    if (p.classId === 'ranger') {
-      // Mưa Tên Echo: 8-direction radial barrage
-      for (let i = 0; i < 8; i++) {
-        const a = p.angle + (Math.PI * 2 * i) / 8;
-        this.spawnPlayerProjectile(p.x, p.y, a, Math.round(p.damage * 1.4), true, p.pierce + 1);
-      }
-      this.spawnShockwave(p.x, p.y, 140, hero.accent, 3.5);
-      this.sound.playEchoBlast();
-    } else if (p.classId === 'duelist') {
-      // Bán Nguyệt Trảm: wide frontal slash clearing bullets & shredding foes
-      this.spawnFlare(p.x + Math.cos(p.angle) * 28, p.y + Math.sin(p.angle) * 28, p.angle, 96, '#f0a69e', 'slash');
-      this.spawnShockwave(p.x, p.y, 125, hero.accent, 3);
-      for (let i = this.enemies.length - 1; i >= 0; i--) {
-        const e = this.enemies[i];
-        const dx = e.x - p.x;
-        const dy = e.y - p.y;
-        const d = Math.hypot(dx, dy);
-        if (d <= 155 + e.radius) {
-          this.damageEnemy(e, Math.round(p.damage * 3.1), true, true);
-        }
-      }
-      this.clearEnemyBullets(p.x, p.y, 150);
-      this.sound.playDash();
-      this.addShake(7);
-    } else if (p.classId === 'warden') {
-      // Khiên Thần Vệ: 1.8s invulnerable + huge knockback pulse
-      p.invulnTimer = Math.max(p.invulnTimer, 1.8);
-      this.spawnShockwave(p.x, p.y, 230, hero.accent, 5.5);
-      for (let i = this.enemies.length - 1; i >= 0; i--) {
-        const e = this.enemies[i];
-        const dx = e.x - p.x;
-        const dy = e.y - p.y;
-        const d = Math.hypot(dx, dy) || 1;
-        if (d <= 230 + e.radius) {
-          const force = e.kind === 'boss' || e.kind === 'miniboss' ? 80 : 340;
-          e.vx += (dx / d) * force;
-          e.vy += (dy / d) * force;
-          this.damageEnemy(e, Math.round(p.damage * 1.8), true, false);
-        }
-      }
-      this.clearEnemyBullets(p.x, p.y, 250);
-      this.sound.playOverdrive();
-      this.addShake(10);
-    } else if (p.classId === 'pyro') {
-      // Vòng Thiên Thạch: burning blast ring
-      this.spawnShockwave(p.x, p.y, 210, '#e07a38', 6);
-      this.spawnBurst(p.x, p.y, '#f5a962', 26, 290);
-      for (let i = this.enemies.length - 1; i >= 0; i--) {
-        const e = this.enemies[i];
-        if (Math.hypot(e.x - p.x, e.y - p.y) <= 215 + e.radius) {
-          e.burnTimer = Math.max(e.burnTimer, 3.8);
-          this.damageEnemy(e, Math.round(p.damage * 2.4), true, false);
-        }
-      }
-      this.sound.playEchoBlast();
-      this.addShake(10);
-    } else if (p.classId === 'frost') {
-      // Độ Không Tuyệt Đối: freeze/heavy slow all nearby enemies
-      this.spawnFlare(p.x, p.y, 0, 240, '#9ce2ff', 'frost');
-      this.spawnShockwave(p.x, p.y, 260, '#7cc4e8', 5);
-      for (let i = this.enemies.length - 1; i >= 0; i--) {
-        const e = this.enemies[i];
-        if (Math.hypot(e.x - p.x, e.y - p.y) <= 265 + e.radius) {
-          e.slowTimer = Math.max(e.slowTimer, 3.4);
-          this.damageEnemy(e, Math.round(p.damage * 1.65), true, false);
-        }
-      }
-      this.sound.playPickup();
-      this.addShake(7);
-    } else if (p.classId === 'void') {
-      // Hố Đen Thời Gian: pull all enemies into center & crit burst
-      this.spawnShockwave(p.x, p.y, 250, '#b494e8', 5);
-      this.spawnBurst(p.x, p.y, '#c4b5fd', 24, 240);
-      for (let i = this.enemies.length - 1; i >= 0; i--) {
-        const e = this.enemies[i];
-        const dx = p.x - e.x;
-        const dy = p.y - e.y;
-        const d = Math.hypot(dx, dy) || 1;
-        if (d <= 320) {
-          const pull = e.kind === 'boss' || e.kind === 'miniboss' ? 40 : Math.min(d - 55, 160);
-          e.x += (dx / d) * Math.max(0, pull);
-          e.y += (dy / d) * Math.max(0, pull);
-          this.damageEnemy(e, Math.round(p.damage * 2.5), true, true);
-        }
-      }
-      this.sound.playEchoBlast();
-      this.addShake(11);
-    }
-
+    COMBAT_STRATEGIES[p.attack].triggerSkill(this.combatContext);
     this.spawnBurst(p.x, p.y, hero.accent, 14, 240);
-    this.damageCratesInRadius(p.x, p.y, 195, p.damage * 2);
+    this.crates.damageInRadius(p.x, p.y, 195, p.damage * 2);
     this.spawnFloatingText(p.x, p.y - 38, `${hero.skill.name.toUpperCase()}!`, hero.accent, 15);
     this.emitSnapshot();
   }
@@ -953,12 +825,12 @@ export class GameEngine {
     this.updatePlayer(dt);
     this.updateWaveDirector(dt);
     this.updateEchos(dt);
-    this.updateHazards(dt);
+    this.hazards.update(dt);
     this.updateProjectiles(dt);
     this.updateEnemies(dt);
     this.updateXpOrbs(dt);
     this.updatePickups(dt);
-    this.updateCrates(dt);
+    this.crates.update(dt, this.player, this.getCurrentMap().pillars);
     this.updateShockwaves(dt);
     this.updateParticles(dt);
     this.updateCorpses(dt);
@@ -990,24 +862,8 @@ export class GameEngine {
     }
   }
 
-  private resolvePillarCollision(entity: {
-    x: number;
-    y: number;
-    radius: number;
-  }): void {
-    const pillars = this.getCurrentMap().pillars;
-    for (const pillar of pillars) {
-      const dx = entity.x - pillar.x;
-      const dy = entity.y - pillar.y;
-      const minDist = entity.radius + pillar.radius;
-      const dSq = dx * dx + dy * dy;
-      if (dSq < minDist * minDist) {
-        const d = Math.sqrt(dSq) || 0.001;
-        const push = minDist - d;
-        entity.x += (dx / d) * push;
-        entity.y += (dy / d) * push;
-      }
-    }
+  private resolvePillarCollision(entity: { x: number; y: number; radius: number }): void {
+    resolvePillarCollision(entity, this.getCurrentMap().pillars);
   }
 
   private updatePlayer(dt: number): void {
@@ -1070,7 +926,7 @@ export class GameEngine {
         p.dashTrailTimer -= dt;
         if (p.dashTrailTimer <= 0) {
           p.dashTrailTimer = 0.055;
-          this.spawnFirePool(p.x, p.y + 8, 44, Math.max(8, Math.round(p.damage * 0.44)), 2.2);
+          this.hazards.spawnFirePool(p.x, p.y + 8, 44, Math.max(8, Math.round(p.damage * 0.44)), 2.2);
         }
       } else if (p.attack === 'blades' || p.attack === 'dagger') {
         for (let i = this.enemies.length - 1; i >= 0; i--) {
@@ -1137,8 +993,7 @@ export class GameEngine {
     p.y += p.vy * dt;
     this.resolvePillarCollision(p);
 
-    p.x = Math.max(p.radius + 16, Math.min(ARENA_WIDTH - p.radius - 16, p.x));
-    p.y = Math.max(p.radius + 16, Math.min(ARENA_HEIGHT - p.radius - 16, p.y));
+    clampToArena(p);
 
     for (let i = p.trail.length - 1; i >= 0; i--) {
       p.trail[i].life -= dt;
@@ -1332,23 +1187,10 @@ export class GameEngine {
     damage: number,
     isEcho: boolean,
     pierceLeft: number,
-    extra?: {
-      speedMult?: number;
-      radius?: number;
-      life?: number;
-      color?: string;
-      spawnFirePool?: boolean;
-      bowCharge?: number;
-      appliesVoidMark?: boolean;
-      armorPiercing?: boolean;
-    }
+    extra?: ProjectileExtras
   ): void {
     const p = this.player;
-    const isAmbush = !isEcho && p.ambushTimer > 0 && p.ambushCritBonus > 0;
-    const isCrit = isAmbush || Math.random() < p.critChance;
-    const finalDamage = isCrit
-      ? Math.round(damage * (p.critMultiplier + (isAmbush ? p.ambushCritBonus : 0)))
-      : damage;
+    const { damage: finalDamage, isCrit } = rollPlayerDamage(p, damage, isEcho);
     const speed =
       (isEcho ? p.projectileSpeed * 0.92 : p.projectileSpeed) *
       (extra?.speedMult ?? 1);
@@ -1395,396 +1237,20 @@ export class GameEngine {
     isEcho: boolean,
     echoBowCharge = 0
   ): void {
-    const p = this.player;
-
     if (!isEcho) {
-      p.castTimer = 1;
-      p.squashX = Math.max(p.squashX, 1.12);
-      p.squashY = Math.min(p.squashY, 0.91);
+      this.player.castTimer = 1;
+      this.player.squashX = Math.max(this.player.squashX, 1.12);
+      this.player.squashY = Math.min(this.player.squashY, 0.91);
     }
-
-    switch (p.attack) {
-      case 'bow': {
-        const charge = isEcho ? echoBowCharge : p.bowCharge;
-        if (!isEcho) p.lastBowCharge = charge;
-        const chargedDmg = Math.round(damage * (1 + charge * p.bowMaxChargeBonus));
-        const extraPierce = Math.floor(charge * 2);
-        const count = p.projectileCount;
-        const spreadStep = count === 1 ? 0 : 0.12;
-        const startOffset = -((count - 1) * spreadStep) / 2;
-        for (let i = 0; i < count; i++) {
-          const a = baseAngle + startOffset + i * spreadStep;
-          this.spawnPlayerProjectile(
-            originX,
-            originY,
-            a,
-            chargedDmg,
-            isEcho,
-            p.pierce + extraPierce,
-            charge > 0.5
-              ? {
-                  speedMult: 1 + charge * 0.25,
-                  radius: 5.5 + charge * 2.1,
-                  color: isEcho ? COLORS.echoBullet : '#f2d37a',
-                  bowCharge: charge,
-                  armorPiercing: charge > 0.85,
-                }
-              : undefined
-          );
-        }
-        this.spawnFlare(
-          originX + Math.cos(baseAngle) * 20,
-          originY + Math.sin(baseAngle) * 20 - 10,
-          baseAngle,
-          isEcho ? 24 : 20 + charge * 10,
-          charge > 0.5 ? '#f5d47a' : isEcho ? COLORS.echoBullet : HERO_CLASS_MAP[p.classId].accent,
-          'muzzle'
-        );
-        this.sound.playShoot(isEcho);
-        break;
-      }
-
-      case 'blades': {
-        // Ashen Duelist: 3-hit twin-blade combo (or every 2nd hit with evolution!)
-        const step = isEcho ? 2 : p.attackComboStep;
-        if (!isEcho) p.attackComboStep = (p.attackComboStep + 1) % 3;
-        const isWhirl = step === 2 || (p.duelistDoubleWhirl && step === 1);
-        const range = (isWhirl ? 116 : 98) * p.meleeRangeMult;
-        const hitDamage = Math.round(damage * (isWhirl ? p.duelistWhirlMult : 1.0));
-        const arcCos = isWhirl ? -1 : -0.15; // ~200° wide frontal sweep on 1/2
-        const color = isEcho ? COLORS.echoBullet : isWhirl ? '#f7b2a8' : '#e08074';
-
-        this.spawnFlare(
-          originX + Math.cos(baseAngle) * (isWhirl ? 0 : 20),
-          originY + Math.sin(baseAngle) * (isWhirl ? 0 : 20),
-          step === 1 ? baseAngle + 0.35 : baseAngle,
-          range * 0.86,
-          color,
-          isWhirl ? 'slam' : 'slash'
-        );
-        if (isWhirl) {
-          this.spawnShockwave(originX, originY, range * 0.95, color, 2.8);
-          this.clearEnemyBullets(originX, originY, range * 0.92);
-        }
-        const fdx = Math.cos(baseAngle);
-        const fdy = Math.sin(baseAngle);
-        let hits = 0;
-        for (let i = this.enemies.length - 1; i >= 0; i--) {
-          const e = this.enemies[i];
-          if (!e) continue;
-          const dx = e.x - originX;
-          const dy = e.y - originY;
-          const d = Math.hypot(dx, dy) || 1;
-          if (d <= range + e.radius) {
-            const dot = (dx * fdx + dy * fdy) / d;
-            if (isWhirl || dot >= arcCos) {
-              const isAmbush = !isEcho && p.ambushTimer > 0 && p.ambushCritBonus > 0;
-              const isCrit = isAmbush || Math.random() < p.critChance;
-              const dmg = isCrit
-                ? Math.round(
-                    hitDamage * (p.critMultiplier + (isAmbush ? p.ambushCritBonus : 0))
-                  )
-                : hitDamage;
-              if (p.burnOnHit > 0) e.burnTimer = Math.max(e.burnTimer, p.burnOnHit);
-              if (p.slowOnHit > 0) e.slowTimer = Math.max(e.slowTimer, p.slowOnHit);
-              this.damageEnemy(e, dmg, isEcho, isCrit, undefined, true);
-              hits += 1;
-              if (!isEcho) {
-                const kb = e.kind === 'boss' || e.kind === 'miniboss' ? 14 : 65;
-                e.vx += (dx / d) * kb;
-                e.vy += (dy / d) * kb;
-              }
-            }
-          }
-        }
-        if (hits > 0 && !isEcho) {
-          p.dashRechargeTimer = Math.min(
-            p.dashMaxCooldown,
-            p.dashRechargeTimer + Math.min(0.35, hits * p.duelistDashRefund)
-          );
-        }
-        this.damageCratesInRadius(originX, originY, range, hitDamage);
-        this.sound.playShoot(isEcho);
-        break;
-      }
-
-      case 'hammer': {
-        // Gilded Warden: heavy frontal ground slam (charged by shield blocks!)
-        const charged = !isEcho && p.hammerCharged;
-        if (charged) {
-          p.hammerCharged = false;
-          p.shieldBlocks = 0;
-        }
-        const slamDist = charged ? 0 : 48;
-        const sx = originX + Math.cos(baseAngle) * slamDist;
-        const sy = originY + Math.sin(baseAngle) * slamDist;
-        const radius =
-          (charged ? 148 : 96) * p.wardenSlamRadiusMult + p.splashRadius * 0.4;
-        const hitDamage = Math.round(damage * (charged ? 1.85 : 1.0));
-        const color = charged ? '#ffe28a' : isEcho ? COLORS.echoBullet : '#e0b35a';
-
-        this.spawnFlare(sx, sy + 6, baseAngle, radius * 0.9, color, 'stomp');
-        this.spawnShockwave(sx, sy, radius, color, charged ? 5.5 : 3.2);
-        if (p.wardenAftershock > 0 || charged) {
-          this.spawnShockwave(sx, sy, radius * 1.28, '#fff0c2', 2.2);
-        }
-        this.spawnDust(sx, sy + 8, charged ? 12 : 6, '#c7b28a');
-        if (!isEcho) this.addShake(charged ? 9.5 : 4.5);
-
-        for (let i = this.enemies.length - 1; i >= 0; i--) {
-          const e = this.enemies[i];
-          if (!e) continue;
-          const dx = e.x - sx;
-          const dy = e.y - sy;
-          const d = Math.hypot(dx, dy) || 1;
-          if (d <= radius + e.radius) {
-            const isCrit = Math.random() < p.critChance || charged;
-            const dmg = isCrit ? Math.round(hitDamage * p.critMultiplier) : hitDamage;
-            const kb =
-              (e.kind === 'boss' || e.kind === 'miniboss' ? 40 : charged ? 290 : 185) *
-              p.wardenKnockbackMult;
-            e.vx += (dx / d) * kb;
-            e.vy += (dy / d) * kb;
-            if (p.burnOnHit > 0) e.burnTimer = Math.max(e.burnTimer, p.burnOnHit);
-            if (p.slowOnHit > 0) e.slowTimer = Math.max(e.slowTimer, p.slowOnHit);
-            this.damageEnemy(e, dmg, isEcho, isCrit, charged ? '#ffe28a' : undefined, true);
-          } else if (p.wardenAftershock > 0 && d <= radius * 1.3 + e.radius) {
-            this.damageEnemy(
-              e,
-              Math.round(hitDamage * p.wardenAftershock),
-              isEcho,
-              false,
-              '#f0d08a',
-              true
-            );
-          }
-        }
-        this.damageCratesInRadius(sx, sy, radius, hitDamage);
-        if (charged) {
-          this.clearEnemyBullets(sx, sy, radius * 1.05);
-          this.spawnFloatingText(originX, originY - 38, 'BÙNG CHÙY!', '#ffe28a', 17);
-          this.sound.playEchoBlast();
-        } else {
-          this.sound.playHit(true);
-        }
-        break;
-      }
-
-      case 'fireball': {
-        // Ember Pyromancer: lob explosive fireballs that leave burning pools
-        const count = p.projectileCount;
-        const spreadStep = count === 1 ? 0 : 0.2;
-        const startOffset = -((count - 1) * spreadStep) / 2;
-        for (let i = 0; i < count; i++) {
-          const a = baseAngle + startOffset + i * spreadStep;
-          this.spawnPlayerProjectile(originX, originY, a, damage, isEcho, 0, {
-            speedMult: 0.72,
-            radius: 8,
-            life: 0.65,
-            color: isEcho ? '#66c4b5' : '#e07a38',
-            spawnFirePool: true,
-          });
-        }
-        this.spawnFlare(
-          originX + Math.cos(baseAngle) * 20,
-          originY + Math.sin(baseAngle) * 20 - 10,
-          baseAngle,
-          26,
-          '#ffaa55',
-          'muzzle'
-        );
-        this.sound.playShoot(isEcho);
-        break;
-      }
-
-      case 'flask': {
-        // Frost Alchemist: place frost flask traps on the ground (max 3..9)
-        const maxFlasks = Math.min(9, 3 + p.frostMaxFlasksBonus);
-        const dist = isEcho ? 24 : 90 + Math.random() * 48;
-        const tx = Math.max(
-          48,
-          Math.min(ARENA_WIDTH - 48, originX + Math.cos(baseAngle) * dist)
-        );
-        const ty = Math.max(
-          48,
-          Math.min(ARENA_HEIGHT - 48, originY + Math.sin(baseAngle) * dist)
-        );
-        this.spawnFrostFlask(tx, ty, damage, maxFlasks);
-        this.sound.playPickup();
-        break;
-      }
-
-      case 'dagger': {
-        // Void Stalker: fast fan daggers that apply Void Marks
-        const count = p.projectileCount;
-        const spreadStep = count === 1 ? 0 : 0.14;
-        const startOffset = -((count - 1) * spreadStep) / 2;
-        for (let i = 0; i < count; i++) {
-          const a = baseAngle + startOffset + i * spreadStep;
-          this.spawnPlayerProjectile(originX, originY, a, damage, isEcho, p.pierce, {
-            speedMult: 1.15,
-            radius: 5.5,
-            life: 0.95,
-            appliesVoidMark: true,
-            color: isEcho ? COLORS.echoBullet : '#b494e8',
-          });
-        }
-        this.spawnFlare(
-          originX + Math.cos(baseAngle) * 20,
-          originY + Math.sin(baseAngle) * 20 - 10,
-          baseAngle,
-          20,
-          isEcho ? COLORS.echoBullet : '#c4b5fd',
-          'muzzle'
-        );
-        this.sound.playShoot(isEcho);
-        break;
-      }
-    }
-  }
-
-  private spawnFirePool(
-    x: number,
-    y: number,
-    radius: number,
-    damage: number,
-    duration: number
-  ): void {
-    const fireCount = this.hazards.filter((h) => h.kind === 'fire').length;
-    if (fireCount >= 14) {
-      const idx = this.hazards.findIndex((h) => h.kind === 'fire');
-      if (idx !== -1) this.hazards.splice(idx, 1);
-    }
-    this.hazards.push({
-      id: this.nextEntityId++,
-      kind: 'fire',
-      x: Math.max(40, Math.min(ARENA_WIDTH - 40, x)),
-      y: Math.max(40, Math.min(ARENA_HEIGHT - 40, y)),
-      radius,
-      life: duration,
-      maxLife: duration,
+    COMBAT_STRATEGIES[this.player.attack].performAttack(
+      this.combatContext,
+      originX,
+      originY,
+      baseAngle,
       damage,
-      tickTimer: 0.1,
-      armTimer: 0,
-      color: '#e07a38',
-    });
-  }
-
-  private spawnFrostFlask(
-    x: number,
-    y: number,
-    damage: number,
-    maxFlasks: number
-  ): void {
-    const flasks = this.hazards.filter((h) => h.kind === 'flask');
-    if (flasks.length >= maxFlasks) {
-      this.shatterFrostFlask(flasks[0]);
-      const idx = this.hazards.indexOf(flasks[0]);
-      if (idx !== -1) this.hazards.splice(idx, 1);
-    }
-    const radius =
-      (84 + this.player.splashRadius * 0.25) * this.player.frostFlaskRadiusMult;
-    this.hazards.push({
-      id: this.nextEntityId++,
-      kind: 'flask',
-      x,
-      y,
-      radius,
-      life: 14,
-      maxLife: 14,
-      damage,
-      tickTimer: 0,
-      armTimer: 0.25,
-      color: '#7cc4e8',
-    });
-    this.spawnDust(x, y + 6, 4, '#bceaff');
-  }
-
-  private shatterFrostFlask(flask: HazardZone): void {
-    const p = this.player;
-    this.spawnFlare(flask.x, flask.y, 0, flask.radius * 1.1, '#9ce2ff', 'frost');
-    this.spawnShockwave(flask.x, flask.y, flask.radius, '#7cc4e8', 3.5);
-    this.spawnBurst(flask.x, flask.y, '#bceaff', 10, 210);
-    for (let i = this.enemies.length - 1; i >= 0; i--) {
-      const e = this.enemies[i];
-      if (!e) continue;
-      if (Math.hypot(e.x - flask.x, e.y - flask.y) <= flask.radius + e.radius) {
-        e.slowTimer = Math.max(e.slowTimer, Math.max(2.4, p.slowOnHit));
-        e.chillStacks += 1;
-        if (p.burnOnHit > 0) e.burnTimer = Math.max(e.burnTimer, p.burnOnHit * 0.8);
-        if (e.chillStacks >= 2 && e.kind !== 'boss' && e.kind !== 'miniboss') {
-          e.freezeTimer = Math.max(e.freezeTimer, p.frostFreezeDuration);
-          e.chillStacks = 0;
-          this.spawnFloatingText(e.x, e.y - e.radius - 14, 'ĐÓNG BĂNG!', '#c9f0ff', 13);
-        }
-        this.damageEnemy(
-          e,
-          Math.round(flask.damage * p.elementalDmgMult),
-          false,
-          false,
-          '#9ce2ff',
-          true
-        );
-      }
-    }
-    this.damageCratesInRadius(flask.x, flask.y, flask.radius, flask.damage);
-    this.sound.playEchoBlast();
-  }
-
-  private updateHazards(dt: number): void {
-    for (let i = this.hazards.length - 1; i >= 0; i--) {
-      const h = this.hazards[i];
-      h.life -= dt;
-      if (h.life <= 0) {
-        if (h.kind === 'flask') this.shatterFrostFlask(h);
-        this.hazards.splice(i, 1);
-        continue;
-      }
-
-      if (h.kind === 'fire') {
-        h.tickTimer -= dt;
-        if (h.tickTimer <= 0) {
-          h.tickTimer = 0.35;
-          for (let j = this.enemies.length - 1; j >= 0; j--) {
-            const e = this.enemies[j];
-            if (!e) continue;
-            if (Math.hypot(e.x - h.x, e.y - h.y) <= h.radius + e.radius) {
-              e.burnTimer = Math.max(e.burnTimer, 2.2);
-              const mult = e.kind === 'swarm' ? 1.55 : 1; // Swarm melts in fire!
-              if (this.player.pyroCataclysm && e.kind === 'swarm') {
-                const dx = h.x - e.x;
-                const dy = h.y - e.y;
-                const d = Math.hypot(dx, dy) || 1;
-                e.x += (dx / d) * 14;
-                e.y += (dy / d) * 14;
-              }
-              this.damageEnemy(
-                e,
-                Math.round(
-                  h.damage * mult * this.player.pyroBurnDamageMult * this.player.elementalDmgMult
-                ),
-                false,
-                false,
-                '#ffaa55',
-                true
-              );
-            }
-          }
-        }
-      } else {
-        // Frost flask trigger
-        h.armTimer = Math.max(0, h.armTimer - dt);
-        if (h.armTimer <= 0) {
-          const triggered = this.enemies.some(
-            (e) => Math.hypot(e.x - h.x, e.y - h.y) <= 38 + e.radius
-          );
-          if (triggered) {
-            this.shatterFrostFlask(h);
-            this.hazards.splice(i, 1);
-          }
-        }
-      }
-    }
+      isEcho,
+      echoBowCharge
+    );
   }
 
   private clearEnemyBullets(x: number, y: number, radius: number): void {
@@ -1878,7 +1344,7 @@ export class GameEngine {
     if (this.player.casterEchoZone > 0) {
       const p = this.player;
       if (p.attack === 'fireball') {
-        this.spawnFirePool(
+        this.hazards.spawnFirePool(
           echo.x,
           echo.y,
           Math.max(66, echo.radius * 0.68),
@@ -1935,7 +1401,7 @@ export class GameEngine {
       }
     }
 
-    this.damageCratesInRadius(echo.x, echo.y, echo.radius, echo.damage);
+    this.crates.damageInRadius(echo.x, echo.y, echo.radius, echo.damage);
     this.clearEnemyBullets(echo.x, echo.y, echo.radius);
 
     if (killsFromEcho >= 4) {
@@ -2351,8 +1817,7 @@ export class GameEngine {
         this.resolvePillarCollision(e);
       }
 
-      e.x = Math.max(e.radius + 16, Math.min(ARENA_WIDTH - e.radius - 16, e.x));
-      e.y = Math.max(e.radius + 16, Math.min(ARENA_HEIGHT - e.radius - 16, e.y));
+      clampToArena(e);
 
       const pdx = p.x - e.x;
       const pdy = p.y - e.y;
@@ -2493,7 +1958,7 @@ export class GameEngine {
         proj.y > ARENA_HEIGHT - 12
       ) {
         if (proj.spawnFirePool) {
-          this.spawnFirePool(
+          this.hazards.spawnFirePool(
             proj.x,
             proj.y,
             Math.max(54, proj.splashRadius * 0.95) * p.pyroPoolRadiusMult,
@@ -2573,13 +2038,13 @@ export class GameEngine {
 
       let removed = false;
       // Check breakable wooden crates first
-      for (let cIdx = this.crates.length - 1; cIdx >= 0; cIdx--) {
-        const c = this.crates[cIdx];
+      for (let cIdx = this.crates.items.length - 1; cIdx >= 0; cIdx--) {
+        const c = this.crates.items[cIdx];
         const dx = proj.x - c.x;
         const dy = proj.y - c.y;
         const rSum = proj.radius + c.radius;
         if (dx * dx + dy * dy <= rSum * rSum) {
-          this.damageCrate(c, proj.damage);
+          this.crates.damage(c, proj.damage);
           if (proj.pierceLeft > 0) {
             proj.pierceLeft -= 1;
           } else {
@@ -2627,7 +2092,7 @@ export class GameEngine {
           );
 
           if (proj.spawnFirePool) {
-            this.spawnFirePool(
+            this.hazards.spawnFirePool(
               proj.x,
               proj.y,
               Math.max(54, proj.splashRadius * 0.95) * p.pyroPoolRadiusMult,
@@ -3326,97 +2791,6 @@ export class GameEngine {
     };
   }
 
-  private spawnCrate(): void {
-    if (this.crates.length >= 14) return;
-    const pillars = this.getCurrentMap().pillars;
-    for (let attempt = 0; attempt < 20; attempt++) {
-      const x = 140 + Math.random() * (ARENA_WIDTH - 280);
-      const y = 140 + Math.random() * (ARENA_HEIGHT - 280);
-      if (Math.hypot(x - this.player.x, y - this.player.y) < 170) continue;
-      if (pillars.some((pl) => Math.hypot(x - pl.x, y - pl.y) < pl.radius + 54)) continue;
-      if (this.crates.some((c) => Math.hypot(x - c.x, y - c.y) < 90)) continue;
-      this.crates.push({
-        id: this.nextEntityId++,
-        x,
-        y,
-        radius: 20,
-        hp: 24,
-        maxHp: 24,
-        hitFlash: 0,
-        shakeTimer: 0,
-        variant: Math.random() < 0.5 ? 0 : 1,
-      });
-      return;
-    }
-  }
-
-  private updateCrates(dt: number): void {
-    this.crateSpawnTimer -= dt;
-    if (this.crateSpawnTimer <= 0) {
-      this.crateSpawnTimer = 14;
-      this.spawnCrate();
-    }
-    for (const c of this.crates) {
-      c.hitFlash = Math.max(0, c.hitFlash - dt * 6);
-      c.shakeTimer = Math.max(0, c.shakeTimer - dt * 5);
-    }
-  }
-
-  private damageCratesInRadius(
-    x: number,
-    y: number,
-    radius: number,
-    damage: number
-  ): void {
-    for (let i = this.crates.length - 1; i >= 0; i--) {
-      const c = this.crates[i];
-      if (!c) continue;
-      if (Math.hypot(c.x - x, c.y - y) <= radius + c.radius) {
-        this.damageCrate(c, damage);
-      }
-    }
-  }
-
-  private damageCrate(crate: Crate, damage: number): void {
-    crate.hp -= damage;
-    crate.hitFlash = 1;
-    crate.shakeTimer = 1;
-    this.spawnBurst(crate.x, crate.y, '#9e7346', 4, 120);
-    if (crate.hp > 0) {
-      this.sound.playHit(false);
-      return;
-    }
-    const idx = this.crates.indexOf(crate);
-    if (idx !== -1) this.crates.splice(idx, 1);
-
-    this.spawnBurst(crate.x, crate.y, '#7c5330', 10, 210);
-    this.spawnBurst(crate.x, crate.y, '#c7a26a', 6, 170);
-    this.sound.playHit(true);
-
-    // Random crate loot: 42% XP burst, 28% HP potion, 30% Armor/Shield repair
-    const roll = Math.random();
-    if (roll < 0.42) {
-      const count = 2 + (Math.random() < 0.5 ? 1 : 0);
-      for (let i = 0; i < count; i++) {
-        const a = Math.random() * Math.PI * 2;
-        this.xpOrbs.push({
-          x: crate.x,
-          y: crate.y,
-          vx: Math.cos(a) * (65 + Math.random() * 45),
-          vy: Math.sin(a) * (65 + Math.random() * 45),
-          value: 18,
-          radius: 6,
-          color: COLORS.xpSmall,
-          bobOffset: Math.random() * Math.PI * 2,
-        });
-      }
-    } else if (roll < 0.7) {
-      this.spawnPickup(crate.x, crate.y, 'heal');
-    } else {
-      this.spawnPickup(crate.x, crate.y, 'armor');
-    }
-  }
-
   private emitSnapshot(): void {
     this.needsRender = true;
     const p = this.player;
@@ -3457,7 +2831,7 @@ export class GameEngine {
       bowCharge: p.bowCharge,
       shieldBlocks: p.shieldBlocks,
       hammerCharged: p.hammerCharged,
-      activeFlasks: this.hazards.filter((h) => h.kind === 'flask').length,
+      activeFlasks: this.hazards.countFlasks(),
       canSwapEcho:
         p.attack === 'dagger' &&
         this.echos.some((e) => !e.swapUsed && e.spawnAge > 0.14),
@@ -3524,8 +2898,8 @@ export class GameEngine {
       map: this.getCurrentMap(),
       player: this.player,
       echos: this.echos,
-      hazards: this.hazards,
-      crates: this.crates,
+      hazards: this.hazards.items,
+      crates: this.crates.items,
       shockwaves: this.shockwaves,
       projectiles: this.projectiles,
       enemies: this.enemies,
