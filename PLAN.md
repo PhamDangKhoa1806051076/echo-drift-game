@@ -193,6 +193,10 @@
   - **Nguyên tố (Pyro & Frost):** *Áo Choàng Nguyên Tố*, *Vùng Cộng Hưởng*, *Triều Dâng Ma Lực*.
   - **Tầm xa (Ranger & Void):** *Tâm Điểm Sắc Bén*.
 
+### V3.6 — Đã Hoàn Thành Trên Nhánh `feat/v3.6-hero-shield-and-crates`: Giáp Cơ Bản Từng Nhân Vật & Thùng Gỗ Phá Được
+- [x] **Giáp cơ bản (`meta.ts`):** Mức chuẩn `50` (*Ashen Duelist* `50` + `8%` giảm ST), trâu nhất (*Gilded Warden* `85` + `16%`), khá (*Frost Alchemist* `55` + `6%`), nhẹ (*Chrono Ranger* `45`), mỏng (*Ember Pyromancer* `25`), không giáp (*Void Stalker* `0`). Hiển thị trực tiếp ở màn Chọn nhân vật và trên HUD (`+X` xanh + dải chắn dưới thanh HP).
+- [x] **Thùng gỗ phá được (`assets.ts`, `engine.ts`, `renderer.ts`):** Sprite vẽ sẵn `bakeCrate` (nẹp sắt + đinh đồng, Y-sort 2.5D), bắt đầu với `12` thùng rải rác trong đấu trường, tự hồi thêm mỗi `14s` (tối đa `14` thùng). Phá bằng mọi đòn đánh/Echo/kỹ năng `[F]` để rơi ngẫu nhiên **XP (`42%`)**, **Bình Máu (`28%`)**, hoặc **Hộp Giáp (`30%`, `⛨`, `+30` lá chắn)**.
+
 ### ▶ VIỆC LÀM TIẾP THEO — Cân Bằng Thực Chiến & Mở Rộng V3.5/V4
 
 > **Yêu cầu:** mỗi nhân vật có cơ chế khác nhau, không phải ai cũng đánh bằng cách bắn. Cách đánh quái cũng khác nhau. Tìm hiểu các game hầm ngục, game idle, sinh tồn 2D và Soul Knight để tham khảo, không sao chép.

@@ -24,6 +24,7 @@ import type {
   AttackFlare,
   Corpse,
   CourtyardPillar,
+  Crate,
   DungeonMapDefinition,
   EchoClone,
   Enemy,
@@ -50,6 +51,7 @@ interface AmbientMote {
 
 type DrawItem =
   | { y: number; kind: 'pillar'; ref: CourtyardPillar }
+  | { y: number; kind: 'crate'; ref: Crate }
   | { y: number; kind: 'corpse'; ref: Corpse }
   | { y: number; kind: 'echo'; ref: EchoClone }
   | { y: number; kind: 'enemy'; ref: Enemy }
@@ -541,6 +543,9 @@ export class GameRenderer {
     for (const ref of state.map.pillars) {
       if (this.inView(ref.x, ref.y - 50, 90)) items.push({ y: ref.y, kind: 'pillar', ref });
     }
+    for (const ref of state.crates) {
+      if (this.inView(ref.x, ref.y, 48)) items.push({ y: ref.y + 8, kind: 'crate', ref });
+    }
     for (const ref of state.corpses) {
       if (this.inView(ref.x, ref.y, 130)) {
         items.push({ y: ref.y + ref.radius * 0.4, kind: 'corpse', ref });
@@ -558,6 +563,7 @@ export class GameRenderer {
       if (item.kind === 'enemy') this.drawEnemy(item.ref);
       else if (item.kind === 'corpse') this.drawCorpse(item.ref);
       else if (item.kind === 'pillar') this.drawPillar(item.ref);
+      else if (item.kind === 'crate') this.drawCrate(item.ref);
       else if (item.kind === 'echo') this.drawEcho(item.ref, state.player.classId);
       else this.drawPlayer(state);
     }
@@ -596,6 +602,22 @@ export class GameRenderer {
     this.ctx.drawImage(image, -w / 2, -h, w, h);
   }
 
+  private drawCrate(c: Crate): void {
+    const { ctx } = this;
+    const { image, w, h } = this.sprites.crate;
+    this.drawShadow(c.x, c.y + 13, 19, 8, 0.42);
+    const wobble = c.shakeTimer > 0 ? Math.sin(c.shakeTimer * 36) * 0.12 : 0;
+    const sx = c.variant === 1 ? -1 : 1;
+    this.place(c.x, c.y + 14, wobble, sx, 1);
+    ctx.globalAlpha = 1;
+    ctx.drawImage(image, -w / 2, -h + 4, w, h);
+    if (c.hitFlash > 0.12) {
+      ctx.globalAlpha = Math.min(0.82, c.hitFlash);
+      ctx.drawImage(this.sprites.crateFlash, -w / 2, -h + 4, w, h);
+    }
+    this.toWorld();
+  }
+
   private drawXpOrbs(state: RenderState): void {
     const { xpSmall, xpLarge } = this.sprites;
     for (const orb of state.xpOrbs) {
@@ -616,9 +638,11 @@ export class GameRenderer {
     const palette =
       pk.kind === 'heal'
         ? { main: '#d96f66', glow: 'rgba(217, 111, 102, 0.34)', glyph: '✚' }
-        : pk.kind === 'magnet'
-          ? { main: '#e8b954', glow: 'rgba(232, 185, 84, 0.34)', glyph: '◎' }
-          : { main: '#66c4b5', glow: 'rgba(102, 196, 181, 0.34)', glyph: '◈' };
+        : pk.kind === 'armor'
+          ? { main: '#8ec5e8', glow: 'rgba(142, 197, 232, 0.38)', glyph: '⛨' }
+          : pk.kind === 'magnet'
+            ? { main: '#e8b954', glow: 'rgba(232, 185, 84, 0.34)', glyph: '◎' }
+            : { main: '#66c4b5', glow: 'rgba(102, 196, 181, 0.34)', glyph: '◈' };
 
     // Warm halo pulse
     ctx.fillStyle = palette.glow;

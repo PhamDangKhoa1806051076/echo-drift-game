@@ -72,7 +72,19 @@ export type MetaUpgradeId =
   | 'wisdom'
   | 'greed';
 
-export type PickupKind = 'heal' | 'magnet' | 'shards';
+export type PickupKind = 'heal' | 'magnet' | 'shards' | 'armor';
+
+export interface Crate {
+  id: number;
+  x: number;
+  y: number;
+  radius: number;
+  hp: number;
+  maxHp: number;
+  hitFlash: number;
+  shakeTimer: number;
+  variant: 0 | 1;
+}
 
 export type EnemyKind =
   | 'chaser'

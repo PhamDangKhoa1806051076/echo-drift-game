@@ -40,6 +40,7 @@ import type {
   BannerAlert,
   BossHudInfo,
   Corpse,
+  Crate,
   DungeonMapDefinition,
   DungeonMapId,
   EchoClone,
@@ -84,6 +85,7 @@ export interface RenderState {
   player: Player;
   echos: EchoClone[];
   hazards: HazardZone[];
+  crates: Crate[];
   shockwaves: Shockwave[];
   projectiles: Projectile[];
   enemies: Enemy[];
@@ -145,6 +147,7 @@ export class GameEngine {
 
   private spawnTimer = 0.8;
   private swarmTimer = 10;
+  private crateSpawnTimer = 12;
   private miniBossSpawned = false;
   private finalBossSpawned = false;
   private nextEndlessBossTime = FINAL_BOSS_TIME_SECONDS + 120;
@@ -157,6 +160,7 @@ export class GameEngine {
   private player: Player;
   private echos: EchoClone[] = [];
   private hazards: HazardZone[] = [];
+  private crates: Crate[] = [];
   private shockwaves: Shockwave[] = [];
   private projectiles: Projectile[] = [];
   private enemies: Enemy[] = [];
@@ -419,6 +423,7 @@ export class GameEngine {
 
     this.spawnTimer = 0.65;
     this.swarmTimer = 14;
+    this.crateSpawnTimer = 14;
     this.miniBossSpawned = false;
     this.finalBossSpawned = false;
     this.nextEndlessBossTime = FINAL_BOSS_TIME_SECONDS + 120;
@@ -429,6 +434,7 @@ export class GameEngine {
 
     this.echos = [];
     this.hazards = [];
+    this.crates = [];
     this.shockwaves = [];
     this.projectiles = [];
     this.enemies = [];
@@ -449,6 +455,10 @@ export class GameEngine {
 
     for (let i = 0; i < 4; i++) {
       this.spawnEnemy('chaser', 380 + i * 28);
+    }
+    // Populate arena with breakable wooden loot crates
+    for (let i = 0; i < 12; i++) {
+      this.spawnCrate();
     }
 
     this.save.totalRuns += 1;
@@ -478,6 +488,7 @@ export class GameEngine {
     this.sound.setBgmIntensity(false);
     this.echos = [];
     this.hazards = [];
+    this.crates = [];
     this.shockwaves = [];
     this.projectiles = [];
     this.enemies = [];
@@ -724,6 +735,8 @@ export class GameEngine {
       this.addShake(11);
     }
 
+    this.spawnBurst(p.x, p.y, hero.accent, 14, 240);
+    this.damageCratesInRadius(p.x, p.y, 195, p.damage * 2);
     this.spawnFloatingText(p.x, p.y - 38, `${hero.skill.name.toUpperCase()}!`, hero.accent, 15);
     this.emitSnapshot();
   }
@@ -945,6 +958,7 @@ export class GameEngine {
     this.updateEnemies(dt);
     this.updateXpOrbs(dt);
     this.updatePickups(dt);
+    this.updateCrates(dt);
     this.updateShockwaves(dt);
     this.updateParticles(dt);
     this.updateCorpses(dt);
@@ -1489,6 +1503,7 @@ export class GameEngine {
             p.dashRechargeTimer + Math.min(0.35, hits * p.duelistDashRefund)
           );
         }
+        this.damageCratesInRadius(originX, originY, range, hitDamage);
         this.sound.playShoot(isEcho);
         break;
       }
@@ -1544,6 +1559,7 @@ export class GameEngine {
             );
           }
         }
+        this.damageCratesInRadius(sx, sy, radius, hitDamage);
         if (charged) {
           this.clearEnemyBullets(sx, sy, radius * 1.05);
           this.spawnFloatingText(originX, originY - 38, 'BÙNG CHÙY!', '#ffe28a', 17);
@@ -1711,6 +1727,7 @@ export class GameEngine {
         );
       }
     }
+    this.damageCratesInRadius(flask.x, flask.y, flask.radius, flask.damage);
     this.sound.playEchoBlast();
   }
 
@@ -1918,6 +1935,7 @@ export class GameEngine {
       }
     }
 
+    this.damageCratesInRadius(echo.x, echo.y, echo.radius, echo.damage);
     this.clearEnemyBullets(echo.x, echo.y, echo.radius);
 
     if (killsFromEcho >= 4) {
@@ -2554,6 +2572,25 @@ export class GameEngine {
       }
 
       let removed = false;
+      // Check breakable wooden crates first
+      for (let cIdx = this.crates.length - 1; cIdx >= 0; cIdx--) {
+        const c = this.crates[cIdx];
+        const dx = proj.x - c.x;
+        const dy = proj.y - c.y;
+        const rSum = proj.radius + c.radius;
+        if (dx * dx + dy * dy <= rSum * rSum) {
+          this.damageCrate(c, proj.damage);
+          if (proj.pierceLeft > 0) {
+            proj.pierceLeft -= 1;
+          } else {
+            this.projectiles.splice(i, 1);
+            removed = true;
+            break;
+          }
+        }
+      }
+      if (removed) continue;
+
       for (let j = this.enemies.length - 1; j >= 0; j--) {
         const e = this.enemies[j];
         if (!e || proj.hitIds.has(e.id)) continue;
@@ -2891,6 +2928,19 @@ export class GameEngine {
           for (const orb of this.xpOrbs) orb.magnetized = true;
           this.spawnFloatingText(p.x, p.y - 28, 'HÚT TOÀN BỘ XP!', '#f0d08a', 15);
           this.spawnShockwave(p.x, p.y, 260, '#e8b954', 3.5);
+        } else if (pk.kind === 'armor') {
+          const cap = Math.max(p.maxShieldHp, 30);
+          const gain = Math.min(cap - p.shieldHp, 30);
+          p.shieldHp = Math.min(cap, Math.max(p.shieldHp, 0) + 30);
+          p.shieldRegenDelay = 0;
+          this.spawnFloatingText(
+            p.x,
+            p.y - 28,
+            gain > 0 ? `+${Math.ceil(gain)} GIÁP` : 'ĐẦY GIÁP',
+            '#8ec5e8',
+            15
+          );
+          this.spawnShockwave(pk.x, pk.y, 75, '#8ec5e8', 3);
         } else {
           this.bonusShardsEarned += 15;
           this.spawnFloatingText(p.x, p.y - 28, '+15 MẢNH HỒN', '#9ce2d5', 15);
@@ -3276,6 +3326,97 @@ export class GameEngine {
     };
   }
 
+  private spawnCrate(): void {
+    if (this.crates.length >= 14) return;
+    const pillars = this.getCurrentMap().pillars;
+    for (let attempt = 0; attempt < 20; attempt++) {
+      const x = 140 + Math.random() * (ARENA_WIDTH - 280);
+      const y = 140 + Math.random() * (ARENA_HEIGHT - 280);
+      if (Math.hypot(x - this.player.x, y - this.player.y) < 170) continue;
+      if (pillars.some((pl) => Math.hypot(x - pl.x, y - pl.y) < pl.radius + 54)) continue;
+      if (this.crates.some((c) => Math.hypot(x - c.x, y - c.y) < 90)) continue;
+      this.crates.push({
+        id: this.nextEntityId++,
+        x,
+        y,
+        radius: 20,
+        hp: 24,
+        maxHp: 24,
+        hitFlash: 0,
+        shakeTimer: 0,
+        variant: Math.random() < 0.5 ? 0 : 1,
+      });
+      return;
+    }
+  }
+
+  private updateCrates(dt: number): void {
+    this.crateSpawnTimer -= dt;
+    if (this.crateSpawnTimer <= 0) {
+      this.crateSpawnTimer = 14;
+      this.spawnCrate();
+    }
+    for (const c of this.crates) {
+      c.hitFlash = Math.max(0, c.hitFlash - dt * 6);
+      c.shakeTimer = Math.max(0, c.shakeTimer - dt * 5);
+    }
+  }
+
+  private damageCratesInRadius(
+    x: number,
+    y: number,
+    radius: number,
+    damage: number
+  ): void {
+    for (let i = this.crates.length - 1; i >= 0; i--) {
+      const c = this.crates[i];
+      if (!c) continue;
+      if (Math.hypot(c.x - x, c.y - y) <= radius + c.radius) {
+        this.damageCrate(c, damage);
+      }
+    }
+  }
+
+  private damageCrate(crate: Crate, damage: number): void {
+    crate.hp -= damage;
+    crate.hitFlash = 1;
+    crate.shakeTimer = 1;
+    this.spawnBurst(crate.x, crate.y, '#9e7346', 4, 120);
+    if (crate.hp > 0) {
+      this.sound.playHit(false);
+      return;
+    }
+    const idx = this.crates.indexOf(crate);
+    if (idx !== -1) this.crates.splice(idx, 1);
+
+    this.spawnBurst(crate.x, crate.y, '#7c5330', 10, 210);
+    this.spawnBurst(crate.x, crate.y, '#c7a26a', 6, 170);
+    this.sound.playHit(true);
+
+    // Random crate loot: 42% XP burst, 28% HP potion, 30% Armor/Shield repair
+    const roll = Math.random();
+    if (roll < 0.42) {
+      const count = 2 + (Math.random() < 0.5 ? 1 : 0);
+      for (let i = 0; i < count; i++) {
+        const a = Math.random() * Math.PI * 2;
+        this.xpOrbs.push({
+          x: crate.x,
+          y: crate.y,
+          vx: Math.cos(a) * (65 + Math.random() * 45),
+          vy: Math.sin(a) * (65 + Math.random() * 45),
+          value: 18,
+          radius: 6,
+          color: COLORS.xpSmall,
+          bobOffset: Math.random() * Math.PI * 2,
+        });
+      }
+    } else if (roll < 0.7) {
+      this.spawnPickup(crate.x, crate.y, 'heal');
+    } else {
+      this.spawnPickup(crate.x, crate.y, 'armor');
+    }
+  }
+
   private emitSnapshot(): void {
     this.needsRender = true;
     const p = this.player;
@@ -3384,6 +3525,7 @@ export class GameEngine {
       player: this.player,
       echos: this.echos,
       hazards: this.hazards,
+      crates: this.crates,
       shockwaves: this.shockwaves,
       projectiles: this.projectiles,
       enemies: this.enemies,

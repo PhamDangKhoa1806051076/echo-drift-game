@@ -49,6 +49,8 @@ export interface GameSprites {
   enemies: Record<EnemyKind, EnemySprite>;
   heroes: Record<HeroClassId, HeroSprite>;
   pillar: Sprite;
+  crate: Sprite;
+  crateFlash: HTMLCanvasElement;
   shadow: HTMLCanvasElement;
   xpSmall: Sprite;
   xpLarge: Sprite;
@@ -201,6 +203,84 @@ function bakeShadow(): HTMLCanvasElement {
   return ctx.canvas;
 }
 
+/** Weathered dark-fantasy wooden supply crate with iron corner brackets. */
+function bakeCrate(dpr: number): Sprite {
+  const w = 44;
+  const h = 44;
+  const scale = dpr * SUPERSAMPLE;
+  const ctx = createLayer(w * scale, h * scale);
+  ctx.scale(scale, scale);
+
+  // Side face (3D depth at bottom)
+  ctx.fillStyle = '#3d2817';
+  ctx.strokeStyle = '#18130f';
+  ctx.lineWidth = 2;
+  ctx.fillRect(5, 25, 34, 15);
+  ctx.strokeRect(5, 25, 34, 15);
+
+  // Top wooden lid
+  ctx.fillStyle = '#7c5330';
+  ctx.fillRect(5, 6, 34, 21);
+  ctx.strokeRect(5, 6, 34, 21);
+
+  // Horizontal planks on top
+  ctx.strokeStyle = '#4e331c';
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.moveTo(6, 13);
+  ctx.lineTo(38, 13);
+  ctx.moveTo(6, 20);
+  ctx.lineTo(38, 20);
+  ctx.stroke();
+
+  // Warm plank highlight edge
+  ctx.strokeStyle = '#a8784c';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(7, 8);
+  ctx.lineTo(37, 8);
+  ctx.stroke();
+
+  // Diagonal wooden brace
+  ctx.strokeStyle = '#5c3c22';
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.moveTo(10, 9);
+  ctx.lineTo(34, 24);
+  ctx.stroke();
+  ctx.strokeStyle = '#8f633c';
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.moveTo(10, 8);
+  ctx.lineTo(34, 23);
+  ctx.stroke();
+
+  // Vertical planks on side face
+  ctx.strokeStyle = '#291a0e';
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.moveTo(16, 26);
+  ctx.lineTo(16, 39);
+  ctx.moveTo(28, 26);
+  ctx.lineTo(28, 39);
+  ctx.stroke();
+
+  // Aged iron corner bands & brass rivets
+  ctx.fillStyle = '#4b4e54';
+  const corners = [
+    [5, 6], [33, 6], [5, 22], [33, 22], [5, 34], [33, 34],
+  ];
+  for (const [cx, cy] of corners) {
+    ctx.fillRect(cx, cy, 6, 5);
+  }
+  ctx.fillStyle = '#d4b06a';
+  for (const [cx, cy] of corners) {
+    ctx.fillRect(cx + 2, cy + 1.5, 2, 2);
+  }
+
+  return { image: ctx.canvas, w, h };
+}
+
 export function bakeSprites(images: GameImages, dpr: number): GameSprites {
   const enemies = {} as Record<EnemyKind, EnemySprite>;
   for (const kind of ENEMY_KINDS) {
@@ -223,10 +303,13 @@ export function bakeSprites(images: GameImages, dpr: number): GameSprites {
     };
   }
 
+  const crate = bakeCrate(dpr);
   return {
     enemies,
     heroes,
     pillar: bakeImage(images.pillar, PILLAR_HEIGHT, dpr),
+    crate,
+    crateFlash: silhouette(crate.image, '#fff3dc'),
     shadow: bakeShadow(),
     xpSmall: bakeOrb(6.3, '#6cc9b9', dpr),
     xpLarge: bakeOrb(9, '#e8b954', dpr),

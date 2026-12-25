@@ -29,11 +29,15 @@ export const HERO_CLASSES: HeroClassDefinition[] = [
     },
     stats: [
       { label: 'Máu', value: '100', pct: 68 },
+      { label: 'Giáp', value: '45', pct: 52 },
       { label: 'Nhịp đánh', value: '3.1/s', pct: 66 },
       { label: 'Sát thương', value: '20–35', pct: 68 },
       { label: 'Tầm đánh', value: 'Xa', pct: 95 },
     ],
-    apply: () => {},
+    apply: (p: Player) => {
+      p.maxShieldHp = 45;
+      p.shieldHp = 45;
+    },
   },
   {
     id: 'duelist',
@@ -57,6 +61,7 @@ export const HERO_CLASSES: HeroClassDefinition[] = [
     },
     stats: [
       { label: 'Máu', value: '88', pct: 58 },
+      { label: 'Giáp', value: '50', pct: 58 },
       { label: 'Nhịp đánh', value: '3.4/s', pct: 84 },
       { label: 'Sát thương', value: '26–38', pct: 76 },
       { label: 'Tầm đánh', value: 'Gần', pct: 34 },
@@ -64,6 +69,9 @@ export const HERO_CLASSES: HeroClassDefinition[] = [
     apply: (p: Player) => {
       p.maxHp = 88;
       p.hp = 88;
+      p.maxShieldHp = 50;
+      p.shieldHp = 50;
+      p.armor = 0.08;
       p.damage = Math.round(p.damage * 1.3);
       p.fireRate *= 1.1;
       p.pierce += 1;
@@ -93,6 +101,7 @@ export const HERO_CLASSES: HeroClassDefinition[] = [
     },
     stats: [
       { label: 'Máu', value: '150', pct: 98 },
+      { label: 'Giáp', value: '85', pct: 96 },
       { label: 'Nhịp đánh', value: '1.5/s', pct: 36 },
       { label: 'Sát thương', value: '42', pct: 88 },
       { label: 'Tầm đánh', value: 'Vừa', pct: 48 },
@@ -100,6 +109,9 @@ export const HERO_CLASSES: HeroClassDefinition[] = [
     apply: (p: Player) => {
       p.maxHp = 150;
       p.hp = 150;
+      p.maxShieldHp = 85;
+      p.shieldHp = 85;
+      p.armor = 0.16;
       p.damage = Math.round(p.damage * 2.1);
       p.fireRate *= 0.48;
       p.echoDamageMultiplier += 0.3;
@@ -129,6 +141,7 @@ export const HERO_CLASSES: HeroClassDefinition[] = [
     },
     stats: [
       { label: 'Máu', value: '92', pct: 60 },
+      { label: 'Giáp', value: '25', pct: 28 },
       { label: 'Nhịp đánh', value: '1.9/s', pct: 46 },
       { label: 'Sát thương', value: '25+Cháy', pct: 82 },
       { label: 'Tầm đánh', value: 'Xa', pct: 76 },
@@ -136,6 +149,8 @@ export const HERO_CLASSES: HeroClassDefinition[] = [
     apply: (p: Player) => {
       p.maxHp = 92;
       p.hp = 92;
+      p.maxShieldHp = 25;
+      p.shieldHp = 25;
       p.damage = Math.round(p.damage * 1.25);
       p.fireRate *= 0.62;
       p.splashRadius = 60;
@@ -164,6 +179,7 @@ export const HERO_CLASSES: HeroClassDefinition[] = [
     },
     stats: [
       { label: 'Máu', value: '105', pct: 72 },
+      { label: 'Giáp', value: '55', pct: 64 },
       { label: 'Nhịp đánh', value: '1.7/s', pct: 42 },
       { label: 'Sát thương', value: '28+Vỡ', pct: 74 },
       { label: 'Tầm đánh', value: 'Bẫy', pct: 62 },
@@ -171,6 +187,9 @@ export const HERO_CLASSES: HeroClassDefinition[] = [
     apply: (p: Player) => {
       p.maxHp = 105;
       p.hp = 105;
+      p.maxShieldHp = 55;
+      p.shieldHp = 55;
+      p.armor = 0.06;
       p.damage = Math.round(p.damage * 1.4);
       p.fireRate *= 0.56;
       p.slowOnHit = 2.1;
@@ -199,6 +218,7 @@ export const HERO_CLASSES: HeroClassDefinition[] = [
     },
     stats: [
       { label: 'Máu', value: '82', pct: 52 },
+      { label: 'Giáp', value: '0', pct: 4 },
       { label: 'Nhịp đánh', value: '3.4/s', pct: 80 },
       { label: 'Sát thương', value: '22+Ấn', pct: 86 },
       { label: 'Tầm đánh', value: 'Vừa-Xa', pct: 72 },
@@ -206,6 +226,8 @@ export const HERO_CLASSES: HeroClassDefinition[] = [
     apply: (p: Player) => {
       p.maxHp = 82;
       p.hp = 82;
+      p.maxShieldHp = 0;
+      p.shieldHp = 0;
       p.damage = Math.round(p.damage * 1.1);
       p.fireRate *= 1.1;
       p.speed *= 1.12;
