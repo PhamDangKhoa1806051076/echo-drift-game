@@ -1,3 +1,4 @@
+import { pushRunToCloud } from './cloud';
 import type { DungeonMapId, HeroClassId, SaveData, UpgradeId } from './types';
 
 /*
@@ -66,6 +67,9 @@ export function writeProfile(data: SaveData): Promise<unknown> {
 export function saveRun(run: RunRecord): void {
   query(RUNS, 'readwrite', (s) => s.put(run)).catch((error) => {
     console.warn('Run history could not be saved', error);
+  });
+  void pushRunToCloud(run).catch(() => {
+    // Offline or signed out — run stays safely in IndexedDB
   });
 }
 

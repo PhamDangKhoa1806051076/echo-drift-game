@@ -9,7 +9,7 @@
 - **Thể loại:** 2D Top-Down Survival Action / Mini Roguelite
 - **Chủ đề & phong cách:** Tàn tích cổ đá xám rêu phong, ánh đuốc đồng ấm áp, xanh ngọc trầm (đã bỏ hoàn toàn phong cách neon hình khối).
 - **Cơ chế đặc trưng (*Core Hook*):** **Echo Dash (`Space` / `Shift`)** — lướt nhanh kèm miễn sát thương và để lại **Bóng Echo** tại vị trí cũ. Nửa chừng (`~0.6s`) Echo nhại lại loạt đạn bắn vào quái gần nhất; hết `1.2s` Echo phát nổ sóng xung kích đẩy lùi quái và xóa đạn địch.
-- **Tech stack:** `TypeScript` + `Vite` + `React 19` + `HTML5 Canvas 2D` + `Web Audio API` + `IndexedDB`.
+- **Tech stack:** `TypeScript` + `Vite` + `React 19` + `HTML5 Canvas 2D` + `Web Audio API` + `IndexedDB` + `Supabase (PostgreSQL)`.
 - **Lệnh chạy nhanh:**
   ```bash
   npm install
@@ -35,7 +35,7 @@
   - *Final Boss (`05:00`):* **CHRONO SOVEREIGN**
 - [x] `upgrades.ts`: 9 thẻ nâng cấp cộng dồn tên tiếng Việt (*Lưỡi Phong Ấn*, *Nhịp Đồng Hồ*, *Tam Phân Ảnh*, *Xuyên Giáp Cổ*, *Dư Chấn Thời Gian*, *Song Ảnh*, *Bước Chân Gió*, *Giáp Hộ Thân*, *Đèn Hút Hồn*).
 - [x] `audio.ts`: Hiệu ứng âm thanh tổng hợp bằng Web Audio API (bắn, trúng, dash, echo nổ, nhặt XP tăng pitch theo combo, lên cấp, bị thương, boss spawn, thắng/thua) + nút bật/tắt.
-- [x] `storage.ts` + `database.ts`: Lưu tiến trình, cài đặt và lịch sử trận vào `IndexedDB` (xem V3.1).
+- [x] `storage.ts` + `database.ts` + `cloud.ts`: Lưu tiến trình, cài đặt và lịch sử trận local-first vào `IndexedDB` (xem V3.1), tự động đồng bộ **Supabase Cloud Save & Auth** khi đăng nhập (xem V3.2).
 
 ### Đồ Họa & Renderer (`src/game/assets.ts`, `src/game/renderer.ts`, `public/assets/`)
 - [x] Nền gạch đá cổ rêu phong liền mạch (`ground_tile.jpg`) + cột đá vỡ (`prop_pillar.png`) + 6 chậu lửa đồng tỏa ánh sáng ấm + bụi lửa/đom đóm bay lơ lửng.
@@ -147,6 +147,18 @@
 - [x] **Trang Thành tích (`RecordsScreen.tsx`):** kỷ lục, thống kê theo nhân vật, 10 trận điểm cao nhất và các trận gần đây.
 - [x] **6 hình nhân vật riêng** thay cho một hình đổi màu. Bóng Echo và viên đạn cũng theo đúng nhân vật.
 - [x] **Sửa lỗi có sẵn:** phím `Enter` ở trang Hầm ngục và Đền cổ, chữ có dấu bị lẫn kiểu chữ trên thẻ nâng cấp và tên bản đồ.
+
+### V3.2 — Đã Hoàn Thành Trên Nhánh `feat/v3.2-supabase-backend`: Backend Supabase (PostgreSQL)
+- [x] **Schema Postgres (`supabase/migrations/20261225_init_echo_drift_schema.sql`):** Project `echo-drift-game` (org `Game2D`, region `ap-southeast-1`, Postgres 17):
+  - `public.profiles`: Hồ sơ tiến trình, Đền Cổ, nhân vật/map đã mở, cài đặt — bật RLS chỉ chủ tài khoản được đọc/sửa.
+  - `public.runs`: Lịch sử từng trận (PK kép `(user_id, id)`), trigger `runs_sync_player_name` đồng bộ tên hiển thị từ `profiles` — đọc công khai, ghi/sửa chỉ chủ tài khoản.
+  - `public.leaderboard`: View `security_invoker = true` lọc kỷ lục cao nhất theo từng `(user_id, map_id, hero_id)`.
+- [x] **Client & đồng bộ (`src/game/supabase.ts`, `src/game/cloud.ts`):** Cài `@supabase/supabase-js` ghim phiên bản (`2.121.0`). Local-first với IndexedDB: chơi offline/chưa đăng nhập vẫn mượt 100%; đăng nhập sẽ gộp tiến trình (`max` số liệu, hợp nhất lớp nhân vật & map đã mở) và đồng bộ lịch sử trận.
+- [x] **Giao diện tài khoản & Bảng xếp hạng:**
+  - `SettingsScreen.tsx`: mục *Tài khoản & Cloud Save* (Đăng ký / Đăng nhập / Đổi tên hiển thị / Đồng bộ ngay / Đăng xuất).
+  - `RecordsScreen.tsx`: thêm tab *Xếp hạng* toàn cầu, lọc theo hầm ngục & nhân vật, đánh dấu hàng của chính mình.
+- [x] **Cấu hình môi trường:** `.env.example` (lên Git) và `.env.local` (gitignore, chỉ dùng Publishable Key `VITE_SUPABASE_PUBLISHABLE_KEY`).
+- [ ] **Bảo mật nâng cao (tùy chọn sau này):** Chuyển luồng ghi điểm sang Edge Function / RPC xác thực để chống chỉnh sửa điểm từ phía client.
 
 ### ▶ VIỆC LÀM TIẾP THEO — Mỗi Nhân Vật Một Cơ Chế Chiến Đấu Riêng
 

@@ -1857,6 +1857,152 @@ kbd {
   color: var(--jade-light);
 }
 
+.records-tabs {
+  justify-self: end;
+}
+
+.board-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 16px;
+  margin-bottom: 8px;
+  border-bottom: 1px solid var(--hairline);
+}
+
+.board-select {
+  appearance: none;
+  background: rgba(18, 20, 24, 0.9);
+  border: 1px solid var(--hairline-strong);
+  border-radius: 8px;
+  color: var(--text);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  padding: 7px 14px;
+  cursor: pointer;
+}
+
+.records-row--self td {
+  background: rgba(216, 169, 85, 0.1);
+}
+
+.records-rank {
+  color: var(--brass-light);
+  font-weight: 700;
+}
+
+.records-player {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.records-player small {
+  color: var(--jade-light);
+  font-weight: 500;
+}
+
+/* ── Cloud Account & Sync (Settings) ─────────────────────────────────────── */
+
+.cloud-section {
+  margin-top: 32px;
+  padding-top: 22px;
+  border-top: 1px solid var(--hairline-strong);
+  text-align: left;
+}
+
+.cloud-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.cloud-head h3,
+.cloud-section > h3 {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--brass-light);
+}
+
+.cloud-badge {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 11px;
+  color: var(--jade-light);
+}
+
+.cloud-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+}
+
+.cloud-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.cloud-meta strong {
+  display: block;
+  font-size: 15px;
+  color: var(--text);
+}
+
+.cloud-meta span {
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.cloud-rename,
+.cloud-btns {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.cloud-input {
+  background: rgba(14, 16, 20, 0.85);
+  border: 1px solid var(--hairline-strong);
+  border-radius: 8px;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  padding: 8px 12px;
+  min-width: 190px;
+}
+
+.cloud-input:focus {
+  outline: 2px solid var(--brass);
+  outline-offset: 1px;
+}
+
+.cloud-note {
+  margin-top: 10px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.cloud-msg {
+  margin-top: 10px;
+  font-size: 13px;
+}
+
+.cloud-msg--ok {
+  color: var(--jade-light);
+}
+
+.cloud-msg--err {
+  color: #f08a82;
+}
+
 .loading-screen {
   position: absolute;
   inset: 0;

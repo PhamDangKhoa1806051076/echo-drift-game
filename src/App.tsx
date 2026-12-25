@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { EndScreen } from './components/EndScreen';
 import { HeroSelectScreen } from './components/HeroSelectScreen';
 import { Hud } from './components/Hud';
@@ -10,8 +10,24 @@ import { ShrineScreen } from './components/ShrineScreen';
 import { StartScreen } from './components/StartScreen';
 import { UpgradeModal } from './components/UpgradeModal';
 import { loadGameImages } from './game/assets';
+import {
+  fetchCloudProfile,
+  mergeSaveWithCloud,
+  onCloudAuthChange,
+  pushProfileNow,
+  renameCloudPlayer,
+  restoreCloudUser,
+  setActiveCloudIdentity,
+  signInCloud,
+  signOutCloud,
+  signUpCloud,
+  syncLocalRunsToCloud,
+} from './game/cloud';
+import type { CloudAuthState } from './game/cloud';
+import { listRuns } from './game/database';
 import { GameEngine } from './game/engine';
-import { loadSave } from './game/storage';
+import { loadSave, persistSave } from './game/storage';
+import { isCloudConfigured } from './game/supabase';
 import type {
   DungeonMapId,
   GameSettings,
@@ -26,6 +42,53 @@ export function App() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const engineRef = useRef<GameEngine | null>(null);
   const [snapshot, setSnapshot] = useState<GameSnapshot | null>(null);
+  const [cloudState, setCloudState] = useState<CloudAuthState>({
+    configured: isCloudConfigured,
+    user: null,
+    displayName: 'Lữ Khách',
+    syncing: false,
+    lastSyncedAt: null,
+    lastError: null,
+  });
+
+  const syncWithCloud = useCallback(async (user: import('@supabase/supabase-js').User) => {
+    const engine = engineRef.current;
+    if (!engine) return;
+    setCloudState((prev) => ({ ...prev, user, syncing: true, lastError: null }));
+    try {
+      const remote = await fetchCloudProfile(user.id);
+      const fallbackName =
+        (typeof user.user_metadata?.display_name === 'string' &&
+          user.user_metadata.display_name) ||
+        user.email?.split('@')[0] ||
+        'Lữ Khách';
+      const displayName = remote?.display_name || fallbackName;
+      setActiveCloudIdentity(user, displayName);
+
+      const local = engine.getSave();
+      const merged = remote ? mergeSaveWithCloud(local, remote) : local;
+      engine.applyCloudSave(merged);
+      persistSave(merged);
+      const pushRes = await pushProfileNow(merged, displayName);
+      const runs = await listRuns().catch(() => []);
+      await syncLocalRunsToCloud(runs);
+
+      setCloudState({
+        configured: isCloudConfigured,
+        user,
+        displayName,
+        syncing: false,
+        lastSyncedAt: pushRes.ok ? Date.now() : null,
+        lastError: pushRes.error,
+      });
+    } catch (err) {
+      setCloudState((prev) => ({
+        ...prev,
+        syncing: false,
+        lastError: err instanceof Error ? err.message : 'Lỗi đồng bộ cloud.',
+      }));
+    }
+  }, []);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -38,14 +101,35 @@ export function App() {
       engineRef.current = new GameEngine(canvas, container, images, save, {
         onSnapshot: setSnapshot,
       });
+      if (isCloudConfigured) {
+        void restoreCloudUser().then((user) => {
+          if (!cancelled && user) {
+            void syncWithCloud(user);
+          }
+        });
+      }
+    });
+
+    const unsub = onCloudAuthChange((user) => {
+      if (!user) {
+        setActiveCloudIdentity(null);
+        setCloudState((prev) => ({
+          ...prev,
+          user: null,
+          displayName: 'Lữ Khách',
+          syncing: false,
+          lastError: null,
+        }));
+      }
     });
 
     return () => {
       cancelled = true;
+      unsub();
       engineRef.current?.destroy();
       engineRef.current = null;
     };
-  }, []);
+  }, [syncWithCloud]);
 
   const handleStart = () => engineRef.current?.startNewRun();
   const handleContinueEndless = () => engineRef.current?.continueEndless();
@@ -77,6 +161,53 @@ export function App() {
   const handleTriggerSkill = () => engineRef.current?.triggerSignatureSkill();
   const handleActivateOverdrive = () =>
     engineRef.current?.activateOverdrive();
+
+  const handleCloudSignIn = async (email: string, password: string) => {
+    const { user, error } = await signInCloud(email, password);
+    if (error) return error;
+    if (user) await syncWithCloud(user);
+    return null;
+  };
+
+  const handleCloudSignUp = async (
+    email: string,
+    password: string,
+    displayName: string
+  ) => {
+    const { user, needsEmailConfirm, error } = await signUpCloud(
+      email,
+      password,
+      displayName
+    );
+    if (error) return { error, note: null };
+    if (needsEmailConfirm) {
+      return {
+        error: null,
+        note: 'Đã gửi email xác nhận — kiểm tra hộp thư rồi đăng nhập nhé!',
+      };
+    }
+    if (user) await syncWithCloud(user);
+    return { error: null, note: null };
+  };
+
+  const handleCloudSignOut = async () => {
+    await signOutCloud();
+  };
+
+  const handleCloudRename = async (name: string) => {
+    const engine = engineRef.current;
+    if (!engine) return 'Game chưa sẵn sàng.';
+    const res = await renameCloudPlayer(name, engine.getSave());
+    if (res.ok) {
+      setCloudState((prev) => ({ ...prev, displayName: res.displayName }));
+      return null;
+    }
+    return res.error ?? 'Không đổi tên được.';
+  };
+
+  const handleCloudSyncNow = async () => {
+    if (cloudState.user) await syncWithCloud(cloudState.user);
+  };
 
   const aiming =
     snapshot?.phase === 'playing' && snapshot.aimMode === 'mouse';
@@ -144,6 +275,14 @@ export function App() {
           snapshot={snapshot}
           onChange={handleChangeSettings}
           onBack={handleMenu}
+          cloud={{
+            state: cloudState,
+            onSignIn: handleCloudSignIn,
+            onSignUp: handleCloudSignUp,
+            onSignOut: handleCloudSignOut,
+            onRename: handleCloudRename,
+            onSyncNow: handleCloudSyncNow,
+          }}
         />
       )}
 

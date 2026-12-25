@@ -1,3 +1,4 @@
+import { queueProfileSync } from './cloud';
 import { readProfile, writeProfile } from './database';
 import { createInitialMetaLevels } from './meta';
 import type {
@@ -136,4 +137,5 @@ export function persistSave(data: SaveData): void {
       // Ignore storage quota or private-mode errors
     }
   });
+  queueProfileSync(data);
 }

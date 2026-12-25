@@ -454,6 +454,24 @@ export class GameEngine {
     }
   }
 
+  public getSave(): SaveData {
+    return {
+      ...this.save,
+      unlockedClasses: [...this.save.unlockedClasses],
+      clearedMaps: [...this.save.clearedMaps],
+      metaLevels: { ...this.save.metaLevels },
+    };
+  }
+
+  public applyCloudSave(next: SaveData): void {
+    this.save = next;
+    this.applySettings();
+    if (this.phase !== 'playing') {
+      this.player = this.createPlayer();
+    }
+    this.emitSnapshot();
+  }
+
   public updateSettings(patch: Partial<GameSettings>): void {
     this.sound.unlock();
     Object.assign(this.save, patch);
