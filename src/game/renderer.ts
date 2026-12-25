@@ -933,6 +933,18 @@ export class GameRenderer {
       );
     }
 
+    // Virtual shield ring (from Khiên Hộ Mệnh / Áo Choàng Nguyên Tố)
+    if (p.shieldHp > 0) {
+      this.drawGroundRing(
+        p.x,
+        p.y + 9,
+        32,
+        'rgba(142, 197, 232, 0.72)',
+        2.8,
+        p.shieldHp / Math.max(1, p.maxShieldHp)
+      );
+    }
+
     // Class-specific readable floor tells
     if (state.phase === 'playing') {
       if (p.attack === 'bow' && p.bowCharge > 0.08) {

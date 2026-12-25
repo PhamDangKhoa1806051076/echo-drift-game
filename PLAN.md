@@ -185,6 +185,14 @@
   - **Void Stalker:** *Loạt Dao Bóng Tối*, *Ấn Ký Vỡ Vụn*, *Bước Nhảy Khe Nứt* → *Đoạt Hồn Hư Không*.
 - [x] **Giao diện minh bạch:** `UpgradeModal.tsx` gắn nhãn tên nhân vật trên thẻ riêng; `HeroSelectScreen.tsx` hiển thị dải chip bộ thẻ riêng của từng nhân vật.
 
+### V3.5 — Đã Hoàn Thành Trên Nhánh `feat/v3.5-archetype-cards-stats`: Nhóm Thẻ Theo Hệ (Cận Chiến / Cơ Động / Nguyên Tố / Tầm Xa)
+- [x] **Chỉ số chiến đấu mới (`types.ts`, `engine.ts`, `Hud.tsx`, `renderer.ts`):** Giáp giảm ST (`armor`, tối đa `55%`), Lá chắn ảo tự hồi sau `7s` (`shieldHp` hiện ngay trên thanh máu + vòng sáng quanh chân), Gai phản đòn (`thorns`), Hút máu khi hạ quái (`lifesteal`), Tốc & quãng lướt (`dashDistanceMult`), Thời gian bất tử sau lướt (`dashInvulnBonus`), Tập kích chí mạng sau Dash (`ambushCritBonus`), Kết liễu quái yếu máu (`executeThreshold`), và Cộng hưởng vùng nguyên tố (`casterEchoZone`, `elementalDmgMult`).
+- [x] **12 thẻ theo hệ mới (`upgrades.ts`, gắn nhãn `Cận chiến` / `Cơ động` / `Nguyên tố` / `Tầm xa`):**
+  - **Cận chiến (Duelist & Warden):** *Giáp Thép Cổ*, *Giáp Gai Tro Tàn*, *Lướt Xé Gió*, *Huyết Kiếm Cổ*, *Nhát Chém Kết Liễu*, *Khiên Hộ Mệnh*.
+  - **Cơ động (Duelist, Void, Ranger):** *Linh Bộ Thời Không*, *Tập Kích Điểm Yếu*.
+  - **Nguyên tố (Pyro & Frost):** *Áo Choàng Nguyên Tố*, *Vùng Cộng Hưởng*, *Triều Dâng Ma Lực*.
+  - **Tầm xa (Ranger & Void):** *Tâm Điểm Sắc Bén*.
+
 ### ▶ VIỆC LÀM TIẾP THEO — Cân Bằng Thực Chiến & Mở Rộng V3.5/V4
 
 > **Yêu cầu:** mỗi nhân vật có cơ chế khác nhau, không phải ai cũng đánh bằng cách bắn. Cách đánh quái cũng khác nhau. Tìm hiểu các game hầm ngục, game idle, sinh tồn 2D và Soul Knight để tham khảo, không sao chép.

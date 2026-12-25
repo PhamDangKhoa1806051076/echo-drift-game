@@ -1048,6 +1048,8 @@ kbd {
 }
 
 .bar--hp {
+  position: relative;
+  overflow: hidden;
   height: 10px;
   margin-bottom: 5px;
 }
@@ -2138,4 +2140,29 @@ kbd {
 
 .hero-deck-chip--evo {
   background: rgba(245, 212, 122, 0.08);
+}
+
+.hud-armor-tag,
+.hud-shield-tag {
+  font-style: normal;
+  font-weight: 700;
+}
+
+.hud-armor-tag {
+  color: #9bb5d6;
+}
+
+.hud-shield-tag {
+  color: #8ec5e8;
+}
+
+.bar-fill--shield {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 4px;
+  transform-origin: left center;
+  background: linear-gradient(90deg, #6bb6e8, #d4f4ff);
+  pointer-events: none;
 }

@@ -37,9 +37,17 @@ export function Hud({
         <HeroPortrait id={snapshot.selectedClass} size={60} />
         <div className="hud-vitals-bars">
           <div className="bar-label-row">
-            <span className="level-tag mono">LV {snapshot.level}</span>
+            <span className="level-tag mono">
+              LV {snapshot.level}
+              {snapshot.armorPct > 0 && (
+                <em className="hud-armor-tag"> · ⛨{snapshot.armorPct}%</em>
+              )}
+            </span>
             <span className={`hp-text ${lowHp ? 'hp-text--danger' : ''}`}>
               {snapshot.hp} / {snapshot.maxHp}
+              {snapshot.shieldHp > 0 && (
+                <em className="hud-shield-tag"> +{snapshot.shieldHp}</em>
+              )}
             </span>
           </div>
           <div className="bar bar--hp">
@@ -47,6 +55,12 @@ export function Hud({
               className={`bar-fill bar-fill--hp ${lowHp ? 'bar-fill--danger' : ''}`}
               style={fillTo(hpRatio)}
             />
+            {snapshot.maxShieldHp > 0 && snapshot.shieldHp > 0 && (
+              <div
+                className="bar-fill bar-fill--shield"
+                style={fillTo(snapshot.shieldHp / snapshot.maxShieldHp)}
+              />
+            )}
           </div>
           <div className="bar bar--xp">
             <div

@@ -300,6 +300,19 @@ export class GameEngine {
       hammerCharged: false,
       dashTrailTimer: 0,
       dashHitIds: new Set<number>(),
+      armor: 0,
+      shieldHp: 0,
+      maxShieldHp: 0,
+      shieldRegenDelay: 0,
+      thorns: 0,
+      lifesteal: 0,
+      dashDistanceMult: 1,
+      dashInvulnBonus: 0,
+      ambushTimer: 0,
+      ambushCritBonus: 0,
+      executeThreshold: 0,
+      casterEchoZone: 0,
+      elementalDmgMult: 1,
       bowDrawSpeed: 1,
       bowMaxChargeBonus: 0.75,
       bowChargeExplode: false,
@@ -995,6 +1008,16 @@ export class GameEngine {
     p.castTimer = Math.max(0, p.castTimer - dt * 6);
     p.levelUpGlow = Math.max(0, p.levelUpGlow - dt * 1.4);
     p.skillTimer = Math.max(0, p.skillTimer - dt * (isOverdrive ? 1.4 : 1));
+    p.ambushTimer = Math.max(0, p.ambushTimer - dt);
+
+    // Virtual shield regenerates smoothly after avoiding hits
+    if (p.maxShieldHp > 0) {
+      if (p.shieldRegenDelay > 0) {
+        p.shieldRegenDelay = Math.max(0, p.shieldRegenDelay - dt);
+      } else if (p.shieldHp < p.maxShieldHp) {
+        p.shieldHp = Math.min(p.maxShieldHp, p.shieldHp + p.maxShieldHp * dt * 0.45);
+      }
+    }
 
     const sqEase = 1 - Math.exp(-14 * dt);
     p.squashX += (1 - p.squashX) * sqEase;
@@ -1017,8 +1040,9 @@ export class GameEngine {
 
     if (p.dashTimer > 0) {
       p.dashTimer -= dt;
-      p.vx = p.dashDirX * PLAYER_BASE.dashSpeed;
-      p.vy = p.dashDirY * PLAYER_BASE.dashSpeed;
+      const dashSpd = PLAYER_BASE.dashSpeed * p.dashDistanceMult;
+      p.vx = p.dashDirX * dashSpd;
+      p.vy = p.dashDirY * dashSpd;
       p.trail.push({
         x: p.x,
         y: p.y,
@@ -1223,7 +1247,13 @@ export class GameEngine {
     p.dashTimer = PLAYER_BASE.dashDuration;
     p.dashTrailTimer = 0;
     p.dashHitIds.clear();
-    p.invulnTimer = Math.max(p.invulnTimer, PLAYER_BASE.dashDuration + 0.14);
+    p.invulnTimer = Math.max(
+      p.invulnTimer,
+      PLAYER_BASE.dashDuration + 0.14 + p.dashInvulnBonus
+    );
+    if (p.ambushCritBonus > 0) {
+      p.ambushTimer = 1.4;
+    }
     p.squashX = 1.32;
     p.squashY = 0.74;
 
@@ -1300,8 +1330,11 @@ export class GameEngine {
     }
   ): void {
     const p = this.player;
-    const isCrit = Math.random() < p.critChance;
-    const finalDamage = isCrit ? Math.round(damage * p.critMultiplier) : damage;
+    const isAmbush = !isEcho && p.ambushTimer > 0 && p.ambushCritBonus > 0;
+    const isCrit = isAmbush || Math.random() < p.critChance;
+    const finalDamage = isCrit
+      ? Math.round(damage * (p.critMultiplier + (isAmbush ? p.ambushCritBonus : 0)))
+      : damage;
     const speed =
       (isEcho ? p.projectileSpeed * 0.92 : p.projectileSpeed) *
       (extra?.speedMult ?? 1);
@@ -1431,8 +1464,13 @@ export class GameEngine {
           if (d <= range + e.radius) {
             const dot = (dx * fdx + dy * fdy) / d;
             if (isWhirl || dot >= arcCos) {
-              const isCrit = Math.random() < p.critChance;
-              const dmg = isCrit ? Math.round(hitDamage * p.critMultiplier) : hitDamage;
+              const isAmbush = !isEcho && p.ambushTimer > 0 && p.ambushCritBonus > 0;
+              const isCrit = isAmbush || Math.random() < p.critChance;
+              const dmg = isCrit
+                ? Math.round(
+                    hitDamage * (p.critMultiplier + (isAmbush ? p.ambushCritBonus : 0))
+                  )
+                : hitDamage;
               if (p.burnOnHit > 0) e.burnTimer = Math.max(e.burnTimer, p.burnOnHit);
               if (p.slowOnHit > 0) e.slowTimer = Math.max(e.slowTimer, p.slowOnHit);
               this.damageEnemy(e, dmg, isEcho, isCrit, undefined, true);
@@ -1663,7 +1701,14 @@ export class GameEngine {
           e.chillStacks = 0;
           this.spawnFloatingText(e.x, e.y - e.radius - 14, 'ĐÓNG BĂNG!', '#c9f0ff', 13);
         }
-        this.damageEnemy(e, flask.damage, false, false, '#9ce2ff', true);
+        this.damageEnemy(
+          e,
+          Math.round(flask.damage * p.elementalDmgMult),
+          false,
+          false,
+          '#9ce2ff',
+          true
+        );
       }
     }
     this.sound.playEchoBlast();
@@ -1698,7 +1743,9 @@ export class GameEngine {
               }
               this.damageEnemy(
                 e,
-                Math.round(h.damage * mult * this.player.pyroBurnDamageMult),
+                Math.round(
+                  h.damage * mult * this.player.pyroBurnDamageMult * this.player.elementalDmgMult
+                ),
                 false,
                 false,
                 '#ffaa55',
@@ -1809,6 +1856,30 @@ export class GameEngine {
     this.spawnBurst(echo.x, echo.y, COLORS.echoCore, 10, 210);
     this.addShake(9);
     this.sound.playEchoBlast();
+
+    // Caster Echo Resonance: Echo explosion spawns elemental fire pool or deep freeze!
+    if (this.player.casterEchoZone > 0) {
+      const p = this.player;
+      if (p.attack === 'fireball') {
+        this.spawnFirePool(
+          echo.x,
+          echo.y,
+          Math.max(66, echo.radius * 0.68),
+          Math.round(p.damage * 0.52 * p.elementalDmgMult),
+          3.4 + p.casterEchoZone * 0.8
+        );
+      } else if (p.attack === 'flask') {
+        for (const e of this.enemies) {
+          if (Math.hypot(e.x - echo.x, e.y - echo.y) <= echo.radius * 1.15 + e.radius) {
+            e.slowTimer = Math.max(e.slowTimer, 2.8);
+            if (e.kind !== 'boss' && e.kind !== 'miniboss') {
+              e.freezeTimer = Math.max(e.freezeTimer, p.frostFreezeDuration);
+            }
+          }
+        }
+        this.spawnFlare(echo.x, echo.y, 0, echo.radius * 1.1, '#9ce2ff', 'frost');
+      }
+    }
 
     // Evolution synergy: Echo detonation shoots an 8-bolt radial nova!
     if (this.player.echoNovaOnDetonate) {
@@ -2588,6 +2659,17 @@ export class GameEngine {
       }
     }
 
+    // Execute finisher bonus on low-HP non-boss enemies
+    if (
+      this.player.executeThreshold > 0 &&
+      enemy.kind !== 'boss' &&
+      enemy.kind !== 'miniboss' &&
+      enemy.hp / Math.max(1, enemy.maxHp) <= this.player.executeThreshold
+    ) {
+      finalAmount = Math.round(finalAmount * 1.4);
+      displayColor ??= '#f5c26b';
+    }
+
     // Frozen shatter bonus!
     if (enemy.freezeTimer > 0 && customColor !== '#f59e58' && customColor !== '#ffaa55') {
       enemy.freezeTimer = 0;
@@ -2645,6 +2727,23 @@ export class GameEngine {
   private onEnemyKilled(e: Enemy): void {
     const color = ENEMY_ARCHETYPES[e.kind].color;
     this.kills += 1;
+
+    // Lifesteal proc on melee kills
+    if (
+      this.player.lifesteal > 0 &&
+      this.player.hp < this.player.maxHp &&
+      Math.random() < 0.24
+    ) {
+      const heal = Math.min(this.player.maxHp - this.player.hp, this.player.lifesteal);
+      this.player.hp += heal;
+      this.spawnFloatingText(
+        this.player.x,
+        this.player.y - 30,
+        `+${Math.ceil(heal)} HP`,
+        '#7cd49c',
+        12
+      );
+    }
 
     this.combo += 1;
     this.comboTimer = COMBO_TIMEOUT_SECONDS;
@@ -2806,12 +2905,42 @@ export class GameEngine {
     const p = this.player;
     if (p.invulnTimer > 0 || this.phase !== 'playing') return;
 
-    p.hp = Math.max(0, p.hp - amount);
+    // Apply armor mitigation & absorb with virtual shield first
+    const mitigated = Math.max(1, Math.round(amount * (1 - p.armor)));
+    let remaining = mitigated;
+    p.shieldRegenDelay = 7.0;
+    if (p.shieldHp > 0) {
+      const absorbed = Math.min(p.shieldHp, remaining);
+      p.shieldHp -= absorbed;
+      remaining -= absorbed;
+      if (remaining <= 0) {
+        this.spawnFloatingText(p.x, p.y - 24, `CHẮN ${Math.ceil(absorbed)}`, '#8ec5e8', 13);
+      }
+    }
+
+    // Thorns retaliation hurts & pushes back nearby attackers
+    if (p.thorns > 0) {
+      this.spawnShockwave(p.x, p.y, 110, '#d98a66', 2.8);
+      for (let i = this.enemies.length - 1; i >= 0; i--) {
+        const e = this.enemies[i];
+        if (!e) continue;
+        const edx = e.x - p.x;
+        const edy = e.y - p.y;
+        const ed = Math.hypot(edx, edy) || 1;
+        if (ed <= 115 + e.radius) {
+          e.vx += (edx / ed) * 190;
+          e.vy += (edy / ed) * 190;
+          this.damageEnemy(e, p.thorns, false, false, '#f0a680', true);
+        }
+      }
+    }
+
+    p.hp = Math.max(0, p.hp - remaining);
     p.invulnTimer = PLAYER_BASE.invulnOnHit;
     p.hitFlash = 1;
     p.squashX = 1.28;
     p.squashY = 0.76;
-    this.addShake(10);
+    this.addShake(remaining > 0 ? 10 : 4);
     this.sound.playHurt();
 
     const dx = p.x - fromX;
@@ -2821,8 +2950,10 @@ export class GameEngine {
     p.y += (dy / d) * 14;
     this.resolvePillarCollision(p);
 
-    this.spawnFloatingText(p.x, p.y - 24, `-${amount}`, COLORS.hpDamage, 17);
-    this.spawnBurst(p.x, p.y, COLORS.hpDamage, 12, 200);
+    if (remaining > 0) {
+      this.spawnFloatingText(p.x, p.y - 24, `-${Math.ceil(remaining)}`, COLORS.hpDamage, 17);
+    }
+    this.spawnBurst(p.x, p.y, remaining > 0 ? COLORS.hpDamage : '#8ec5e8', 12, 200);
 
     if (p.hp <= 0) {
       this.triggerGameOver();
@@ -3159,6 +3290,9 @@ export class GameEngine {
       fps: this.fps,
       hp: Math.ceil(p.hp),
       maxHp: p.maxHp,
+      shieldHp: Math.ceil(p.shieldHp),
+      maxShieldHp: p.maxShieldHp,
+      armorPct: Math.round(p.armor * 100),
       xp: p.xp,
       xpToNext: p.xpToNext,
       level: p.level,

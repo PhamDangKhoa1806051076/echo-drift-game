@@ -557,6 +557,191 @@ export const UPGRADES: UpgradeDefinition[] = [
     },
   },
 
+  // ── Melee Archetype Pool (Duelist & Warden) ───────────────────────────────
+  {
+    id: 'meleeArmor',
+    title: 'Giáp Thép Cổ',
+    description: 'Tôi luyện giáp thân cho chiến binh cận chiến, giảm mạnh sát thương nhận vào.',
+    statLabel: '+12% Giáp (Giảm ST) & +10 HP',
+    rarity: 'common',
+    maxLevel: 4,
+    accent: '#9bb5d6',
+    icon: '⛨',
+    classes: ['duelist', 'warden'],
+    apply: (p) => {
+      p.armor = Math.min(0.55, p.armor + 0.12);
+      p.maxHp += 10;
+      p.hp = Math.min(p.maxHp, p.hp + 10);
+    },
+  },
+  {
+    id: 'meleeThorns',
+    title: 'Giáp Gai Tro Tàn',
+    description: 'Quái chạm vào sẽ bị gai đồng phản sát thương và hất văng ngược lại.',
+    statLabel: '+22 ST phản đòn & Đẩy lùi',
+    rarity: 'rare',
+    maxLevel: 3,
+    accent: '#d98a66',
+    icon: '✸',
+    classes: ['duelist', 'warden'],
+    apply: (p) => {
+      p.thorns += 22;
+    },
+  },
+  {
+    id: 'meleeDashSpeed',
+    title: 'Lướt Xé Gió',
+    description: 'Tăng mạnh tốc độ và quãng đường lướt Echo, giảm thời gian hồi chiêu.',
+    statLabel: '+22% Tốc/Quãng lướt & -10% Hồi',
+    rarity: 'rare',
+    maxLevel: 3,
+    accent: '#7cd4c5',
+    icon: '⇶',
+    classes: ['duelist', 'warden'],
+    apply: (p) => {
+      p.dashDistanceMult += 0.22;
+      p.dashMaxCooldown = Math.max(0.7, p.dashMaxCooldown * 0.9);
+    },
+  },
+  {
+    id: 'meleeVamp',
+    title: 'Huyết Kiếm Cổ',
+    description: 'Hạ gục quái ở cự ly gần có tỉ lệ hút lại sinh lực để trụ giao tranh.',
+    statLabel: '+2 HP Hút máu khi hạ quái',
+    rarity: 'epic',
+    maxLevel: 3,
+    accent: '#e06868',
+    icon: '♥',
+    classes: ['duelist', 'warden'],
+    apply: (p) => {
+      p.lifesteal += 2;
+    },
+  },
+  {
+    id: 'meleeExecute',
+    title: 'Nhát Chém Kết Liễu',
+    description: 'Gây thêm +40% sát thương lên kẻ địch đang yếu máu, quét sạch nhanh chóng.',
+    statLabel: '+40% ST lên quái thấp máu',
+    rarity: 'rare',
+    maxLevel: 3,
+    accent: '#f0b868',
+    icon: '☤',
+    classes: ['duelist', 'warden'],
+    apply: (p) => {
+      p.executeThreshold = Math.min(0.5, p.executeThreshold === 0 ? 0.28 : p.executeThreshold + 0.11);
+    },
+  },
+  {
+    id: 'meleeBulwark',
+    title: 'Khiên Hộ Mệnh',
+    description: 'Tạo lớp lá chắn ảo tự hồi phục lại đầy sau 7 giây không nhận sát thương.',
+    statLabel: '+25 Lá Chắn Ảo tự hồi',
+    rarity: 'epic',
+    maxLevel: 3,
+    accent: '#8ec5e8',
+    icon: '◈',
+    classes: ['duelist', 'warden'],
+    apply: (p) => {
+      p.maxShieldHp += 25;
+      p.shieldHp = Math.min(p.maxShieldHp, p.shieldHp + 25);
+    },
+  },
+
+  // ── Agile Archetype Pool (Duelist, Void, Ranger) ──────────────────────────
+  {
+    id: 'agileStride',
+    title: 'Linh Bộ Thời Không',
+    description: 'Tăng tốc lướt và kéo dài thời gian miễn sát thương sau mỗi cú Echo Dash.',
+    statLabel: '+18% Tốc lướt & +0.08s Bất tử',
+    rarity: 'rare',
+    maxLevel: 3,
+    accent: '#8ee0d1',
+    icon: '»',
+    classes: ['duelist', 'void', 'ranger'],
+    apply: (p) => {
+      p.dashDistanceMult += 0.18;
+      p.dashInvulnBonus += 0.08;
+    },
+  },
+  {
+    id: 'agileAmbush',
+    title: 'Tập Kích Điểm Yếu',
+    description: 'Trong 1.4s ngay sau khi lướt Echo, mọi đòn đánh chắc chắn CHÍ MẠNG cực đau.',
+    statLabel: 'Sau Dash: 100% Crit (+35% ST)',
+    rarity: 'epic',
+    maxLevel: 3,
+    accent: '#f5d47a',
+    icon: '✦',
+    classes: ['duelist', 'void', 'ranger'],
+    apply: (p) => {
+      p.ambushCritBonus += 0.35;
+    },
+  },
+
+  // ── Elemental Caster Archetype Pool (Pyro & Frost) ────────────────────────
+  {
+    id: 'casterWard',
+    title: 'Áo Choàng Nguyên Tố',
+    description: 'Bao phủ lớp chắn phép tự hồi và giảm nhẹ sát thương nhận vào.',
+    statLabel: '+18 Lá chắn & +10% Giáp',
+    rarity: 'common',
+    maxLevel: 3,
+    accent: '#9cc8e8',
+    icon: '⛨',
+    classes: ['pyro', 'frost'],
+    apply: (p) => {
+      p.maxShieldHp += 18;
+      p.shieldHp = Math.min(p.maxShieldHp, p.shieldHp + 18);
+      p.armor = Math.min(0.55, p.armor + 0.1);
+    },
+  },
+  {
+    id: 'casterEchoZone',
+    title: 'Vùng Cộng Hưởng',
+    description: 'Khi Bóng Echo phát nổ sẽ để lại vũng lửa lớn (Pyro) hoặc đợt đóng băng rộng (Frost).',
+    statLabel: 'Echo nổ tạo vùng nguyên tố',
+    rarity: 'epic',
+    maxLevel: 3,
+    accent: '#e8a868',
+    icon: '✺',
+    classes: ['pyro', 'frost'],
+    apply: (p) => {
+      p.casterEchoZone += 1;
+    },
+  },
+  {
+    id: 'casterSurge',
+    title: 'Triều Dâng Ma Lực',
+    description: 'Tăng uy lực hiệu ứng nguyên tố (cháy/lạnh/bình) và rút ngắn hồi kỹ năng [F].',
+    statLabel: '+25% ST Nguyên tố & -12% Hồi [F]',
+    rarity: 'rare',
+    maxLevel: 3,
+    accent: '#c4b5fd',
+    icon: '✧',
+    classes: ['pyro', 'frost'],
+    apply: (p) => {
+      p.elementalDmgMult += 0.25;
+      p.skillMaxCooldown = Math.max(2.4, p.skillMaxCooldown * 0.88);
+    },
+  },
+
+  // ── Ranged Skirmisher Archetype Pool (Ranger & Void) ──────────────────────
+  {
+    id: 'rangedFocus',
+    title: 'Tâm Điểm Sắc Bén',
+    description: 'Tăng tốc bay tên/dao và cải thiện tỉ lệ chí mạng từ tầm xa.',
+    statLabel: '+18% Tốc bay & +10% Bạo kích',
+    rarity: 'rare',
+    maxLevel: 3,
+    accent: '#f0c97a',
+    icon: '◎',
+    classes: ['ranger', 'void'],
+    apply: (p) => {
+      p.projectileSpeed *= 1.18;
+      p.critChance = Math.min(0.9, p.critChance + 0.1);
+    },
+  },
+
   // ── Legacy IDs kept inactive (`classes: []`) for old run history logs ─────
   {
     id: 'multiShot',
@@ -694,7 +879,21 @@ export function rollUpgradeChoices(
       classTag:
         u.classes && u.classes.length === 1
           ? HERO_CLASS_MAP[u.classes[0]].name
-          : undefined,
+          : u.classes?.length === 2 &&
+              u.classes.includes('duelist') &&
+              u.classes.includes('warden')
+            ? 'Cận chiến'
+            : u.classes?.length === 2 &&
+                u.classes.includes('pyro') &&
+                u.classes.includes('frost')
+              ? 'Nguyên tố'
+              : u.classes?.length === 2 &&
+                  u.classes.includes('ranger') &&
+                  u.classes.includes('void')
+                ? 'Tầm xa'
+                : u.classes?.length === 3
+                  ? 'Cơ động'
+                  : undefined,
     });
   }
 

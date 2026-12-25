@@ -130,7 +130,20 @@ export type UpgradeId =
   | 'voidFan'
   | 'voidBrand'
   | 'voidShadow'
-  | 'evoVoidRift';
+  | 'evoVoidRift'
+  // Archetype pools (Melee / Agile / Caster / Ranged)
+  | 'meleeArmor'
+  | 'meleeThorns'
+  | 'meleeDashSpeed'
+  | 'meleeVamp'
+  | 'meleeExecute'
+  | 'meleeBulwark'
+  | 'agileStride'
+  | 'agileAmbush'
+  | 'casterWard'
+  | 'casterEchoZone'
+  | 'casterSurge'
+  | 'rangedFocus';
 
 export type UpgradeRarity = 'common' | 'rare' | 'epic' | 'evolution';
 
@@ -243,6 +256,19 @@ export interface Player {
   dashTrailTimer: number; // (Pyro)
   dashHitIds: Set<number>;
   // Hero-specific upgrade card modifiers
+  armor: number; // 0..0.55 damage reduction ratio
+  shieldHp: number;
+  maxShieldHp: number;
+  shieldRegenDelay: number; // time until recharge starts after hit
+  thorns: number; // flat damage reflected when hit
+  lifesteal: number; // HP restored on proc when killing enemies
+  dashDistanceMult: number;
+  dashInvulnBonus: number;
+  ambushTimer: number; // seconds left after dash for guaranteed crit
+  ambushCritBonus: number; // extra crit multiplier during ambush
+  executeThreshold: number; // 0..0.5 HP ratio for bonus finisher dmg
+  casterEchoZone: number; // level for Echo leaving fire/frost zone
+  elementalDmgMult: number;
   bowDrawSpeed: number;
   bowMaxChargeBonus: number;
   bowChargeExplode: boolean;
@@ -521,6 +547,9 @@ export interface GameSnapshot extends GameSettings {
   fps: number;
   hp: number;
   maxHp: number;
+  shieldHp: number;
+  maxShieldHp: number;
+  armorPct: number;
   xp: number;
   xpToNext: number;
   level: number;
