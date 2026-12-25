@@ -300,6 +300,36 @@ export class GameEngine {
       hammerCharged: false,
       dashTrailTimer: 0,
       dashHitIds: new Set<number>(),
+      bowDrawSpeed: 1,
+      bowMaxChargeBonus: 0.75,
+      bowChargeExplode: false,
+      meleeRangeMult: 1,
+      duelistWhirlMult: 1.45,
+      duelistDashRefund: 0.06,
+      duelistDashDamageMult: 1.15,
+      duelistDoubleWhirl: false,
+      wardenSlamRadiusMult: 1,
+      wardenKnockbackMult: 1,
+      wardenShieldArcCos: 0.42,
+      wardenReflectMult: 1.15,
+      wardenBlocksNeeded: 3,
+      wardenAftershock: 0,
+      wardenAegisHeal: false,
+      pyroPoolRadiusMult: 1,
+      pyroPoolDurationBonus: 0,
+      pyroBurnDamageMult: 1,
+      pyroSpreadRadiusMult: 1,
+      pyroCataclysm: false,
+      frostMaxFlasksBonus: 0,
+      frostFlaskRadiusMult: 1,
+      frostShatterBonus: 0.45,
+      frostFreezeDuration: 1.8,
+      frostPermafrost: false,
+      voidMarkDamageMult: 1,
+      voidMarkDuration: 5.0,
+      voidSwapRadiusMult: 1,
+      voidMarkRefund: 0.25,
+      voidChainMark: false,
       skillTimer: 0,
       skillMaxCooldown: hero.skill.cooldown,
       castTimer: 0,
@@ -712,7 +742,7 @@ export class GameEngine {
   public rerollUpgrades(): void {
     if (this.phase !== 'levelup' || this.rerollsLeft <= 0) return;
     this.rerollsLeft -= 1;
-    const next = rollUpgradeChoices(this.upgradeLevels, 3);
+    const next = rollUpgradeChoices(this.upgradeLevels, this.player.classId, 3);
     if (next.length > 0) {
       this.upgradeChoices = next;
     }
@@ -1013,8 +1043,18 @@ export class GameEngine {
             p.dashHitIds.add(e.id);
             if (p.attack === 'blades') {
               this.spawnFlare(e.x, e.y, p.angle, 44, '#f0a69e', 'slash');
-              this.damageEnemy(e, Math.round(p.damage * 1.15), false, false, undefined, true);
-              p.dashRechargeTimer = Math.min(p.dashMaxCooldown, p.dashRechargeTimer + 0.08);
+              this.damageEnemy(
+                e,
+                Math.round(p.damage * p.duelistDashDamageMult),
+                false,
+                false,
+                undefined,
+                true
+              );
+              p.dashRechargeTimer = Math.min(
+                p.dashMaxCooldown,
+                p.dashRechargeTimer + p.duelistDashRefund + 0.02
+              );
             } else if (e.voidMarkTimer > 0) {
               // Void Stalker: dash through marked enemy = guaranteed crit burst!
               this.detonateVoidMark(e);
@@ -1047,7 +1087,7 @@ export class GameEngine {
     if (p.attack === 'bow') {
       const still = p.dashTimer <= 0 && move.x === 0 && move.y === 0;
       if (still) {
-        p.bowCharge = Math.min(1, p.bowCharge + dt * 1.2);
+        p.bowCharge = Math.min(1, p.bowCharge + dt * 1.2 * p.bowDrawSpeed);
       } else {
         p.bowCharge = Math.max(0, p.bowCharge - dt * 2.8);
       }
@@ -1149,13 +1189,15 @@ export class GameEngine {
           p.invulnTimer = Math.max(p.invulnTimer, 0.28);
           p.squashX = 1.24;
           p.squashY = 0.8;
-          this.spawnShockwave(oldX, oldY, 92, '#b494e8', 3.5);
-          this.spawnShockwave(p.x, p.y, 108, '#c4b5fd', 4);
+          const swapR = 115 * p.voidSwapRadiusMult;
+          this.spawnShockwave(oldX, oldY, 92 * p.voidSwapRadiusMult, '#b494e8', 3.5);
+          this.spawnShockwave(p.x, p.y, swapR, '#c4b5fd', 4);
           this.spawnBurst(oldX, oldY, '#b494e8', 10, 180);
           this.spawnBurst(p.x, p.y, '#d6bcfa', 12, 200);
           for (let j = this.enemies.length - 1; j >= 0; j--) {
             const e = this.enemies[j];
-            if (e.voidMarkTimer > 0 && Math.hypot(e.x - p.x, e.y - p.y) <= 115 + e.radius) {
+            if (!e) continue;
+            if (e.voidMarkTimer > 0 && Math.hypot(e.x - p.x, e.y - p.y) <= swapR + e.radius) {
               this.detonateVoidMark(e);
             }
           }
@@ -1213,13 +1255,29 @@ export class GameEngine {
     const p = this.player;
     e.voidMarkTimer = 0;
     const bonus = Math.round(
-      p.damage * p.critMultiplier * (1.15 + (p.echoDamageMultiplier - 1) * 0.4)
+      p.damage *
+        p.critMultiplier *
+        p.voidMarkDamageMult *
+        (1.15 + (p.echoDamageMultiplier - 1) * 0.4)
     );
     this.spawnFlare(e.x, e.y, 0, 52, '#c4b5fd', 'mark');
-    this.spawnShockwave(e.x, e.y, 78, '#b494e8', 3.5);
+    this.spawnShockwave(e.x, e.y, 78 * p.voidSwapRadiusMult, '#b494e8', 3.5);
     this.spawnBurst(e.x, e.y, '#d6bcfa', 12, 210);
     this.damageEnemy(e, bonus, true, true, '#d8b4fe', true);
-    p.dashRechargeTimer = Math.min(p.dashMaxCooldown, p.dashRechargeTimer + 0.25);
+    if (p.voidChainMark) {
+      let nearest: Enemy | null = null;
+      let bestSq = 210 * 210;
+      for (const other of this.enemies) {
+        if (other.id === e.id || other.voidMarkTimer > 0) continue;
+        const dSq = (other.x - e.x) ** 2 + (other.y - e.y) ** 2;
+        if (dSq < bestSq) {
+          bestSq = dSq;
+          nearest = other;
+        }
+      }
+      if (nearest) nearest.voidMarkTimer = p.voidMarkDuration;
+    }
+    p.dashRechargeTimer = Math.min(p.dashMaxCooldown, p.dashRechargeTimer + p.voidMarkRefund);
     this.addShake(4.5);
   }
 
@@ -1302,7 +1360,7 @@ export class GameEngine {
       case 'bow': {
         const charge = isEcho ? echoBowCharge : p.bowCharge;
         if (!isEcho) p.lastBowCharge = charge;
-        const chargedDmg = Math.round(damage * (1 + charge * 0.75));
+        const chargedDmg = Math.round(damage * (1 + charge * p.bowMaxChargeBonus));
         const extraPierce = Math.floor(charge * 2);
         const count = p.projectileCount;
         const spreadStep = count === 1 ? 0 : 0.12;
@@ -1340,13 +1398,12 @@ export class GameEngine {
       }
 
       case 'blades': {
-        // Ashen Duelist: 3-hit twin-blade combo (3rd hit = 360° whirl + clears bullets)
+        // Ashen Duelist: 3-hit twin-blade combo (or every 2nd hit with evolution!)
         const step = isEcho ? 2 : p.attackComboStep;
         if (!isEcho) p.attackComboStep = (p.attackComboStep + 1) % 3;
-        const isWhirl = step === 2;
-        const extraRange = (p.projectileCount - 1) * 12;
-        const range = (isWhirl ? 116 : 98) + extraRange;
-        const hitDamage = Math.round(damage * (isWhirl ? 1.45 : 1.0));
+        const isWhirl = step === 2 || (p.duelistDoubleWhirl && step === 1);
+        const range = (isWhirl ? 116 : 98) * p.meleeRangeMult;
+        const hitDamage = Math.round(damage * (isWhirl ? p.duelistWhirlMult : 1.0));
         const arcCos = isWhirl ? -1 : -0.15; // ~200° wide frontal sweep on 1/2
         const color = isEcho ? COLORS.echoBullet : isWhirl ? '#f7b2a8' : '#e08074';
 
@@ -1360,13 +1417,14 @@ export class GameEngine {
         );
         if (isWhirl) {
           this.spawnShockwave(originX, originY, range * 0.95, color, 2.8);
-          this.clearEnemyBullets(originX, originY, range * 0.9);
+          this.clearEnemyBullets(originX, originY, range * 0.92);
         }
         const fdx = Math.cos(baseAngle);
         const fdy = Math.sin(baseAngle);
         let hits = 0;
         for (let i = this.enemies.length - 1; i >= 0; i--) {
           const e = this.enemies[i];
+          if (!e) continue;
           const dx = e.x - originX;
           const dy = e.y - originY;
           const d = Math.hypot(dx, dy) || 1;
@@ -1388,7 +1446,10 @@ export class GameEngine {
           }
         }
         if (hits > 0 && !isEcho) {
-          p.dashRechargeTimer = Math.min(p.dashMaxCooldown, p.dashRechargeTimer + Math.min(0.28, hits * 0.06));
+          p.dashRechargeTimer = Math.min(
+            p.dashMaxCooldown,
+            p.dashRechargeTimer + Math.min(0.35, hits * p.duelistDashRefund)
+          );
         }
         this.sound.playShoot(isEcho);
         break;
@@ -1405,32 +1466,44 @@ export class GameEngine {
         const sx = originX + Math.cos(baseAngle) * slamDist;
         const sy = originY + Math.sin(baseAngle) * slamDist;
         const radius =
-          (charged ? 148 : 96) + (p.projectileCount - 1) * 14 + p.splashRadius * 0.4;
+          (charged ? 148 : 96) * p.wardenSlamRadiusMult + p.splashRadius * 0.4;
         const hitDamage = Math.round(damage * (charged ? 1.85 : 1.0));
         const color = charged ? '#ffe28a' : isEcho ? COLORS.echoBullet : '#e0b35a';
 
         this.spawnFlare(sx, sy + 6, baseAngle, radius * 0.9, color, 'stomp');
         this.spawnShockwave(sx, sy, radius, color, charged ? 5.5 : 3.2);
-        if (p.projectileCount >= 2 || charged) {
-          this.spawnShockwave(sx, sy, radius * 0.62, '#fff0c2', 2);
+        if (p.wardenAftershock > 0 || charged) {
+          this.spawnShockwave(sx, sy, radius * 1.28, '#fff0c2', 2.2);
         }
         this.spawnDust(sx, sy + 8, charged ? 12 : 6, '#c7b28a');
         if (!isEcho) this.addShake(charged ? 9.5 : 4.5);
 
         for (let i = this.enemies.length - 1; i >= 0; i--) {
           const e = this.enemies[i];
+          if (!e) continue;
           const dx = e.x - sx;
           const dy = e.y - sy;
           const d = Math.hypot(dx, dy) || 1;
           if (d <= radius + e.radius) {
             const isCrit = Math.random() < p.critChance || charged;
             const dmg = isCrit ? Math.round(hitDamage * p.critMultiplier) : hitDamage;
-            const kb = e.kind === 'boss' || e.kind === 'miniboss' ? 40 : charged ? 290 : 185;
+            const kb =
+              (e.kind === 'boss' || e.kind === 'miniboss' ? 40 : charged ? 290 : 185) *
+              p.wardenKnockbackMult;
             e.vx += (dx / d) * kb;
             e.vy += (dy / d) * kb;
             if (p.burnOnHit > 0) e.burnTimer = Math.max(e.burnTimer, p.burnOnHit);
             if (p.slowOnHit > 0) e.slowTimer = Math.max(e.slowTimer, p.slowOnHit);
             this.damageEnemy(e, dmg, isEcho, isCrit, charged ? '#ffe28a' : undefined, true);
+          } else if (p.wardenAftershock > 0 && d <= radius * 1.3 + e.radius) {
+            this.damageEnemy(
+              e,
+              Math.round(hitDamage * p.wardenAftershock),
+              isEcho,
+              false,
+              '#f0d08a',
+              true
+            );
           }
         }
         if (charged) {
@@ -1471,8 +1544,8 @@ export class GameEngine {
       }
 
       case 'flask': {
-        // Frost Alchemist: place frost flask traps on the ground (max 3..6)
-        const maxFlasks = Math.min(6, 3 + Math.max(0, p.projectileCount - 1));
+        // Frost Alchemist: place frost flask traps on the ground (max 3..9)
+        const maxFlasks = Math.min(9, 3 + p.frostMaxFlasksBonus);
         const dist = isEcho ? 24 : 90 + Math.random() * 48;
         const tx = Math.max(
           48,
@@ -1555,7 +1628,8 @@ export class GameEngine {
       const idx = this.hazards.indexOf(flasks[0]);
       if (idx !== -1) this.hazards.splice(idx, 1);
     }
-    const radius = 84 + this.player.pierce * 10 + this.player.splashRadius * 0.25;
+    const radius =
+      (84 + this.player.splashRadius * 0.25) * this.player.frostFlaskRadiusMult;
     this.hazards.push({
       id: this.nextEntityId++,
       kind: 'flask',
@@ -1585,7 +1659,7 @@ export class GameEngine {
         e.chillStacks += 1;
         if (p.burnOnHit > 0) e.burnTimer = Math.max(e.burnTimer, p.burnOnHit * 0.8);
         if (e.chillStacks >= 2 && e.kind !== 'boss' && e.kind !== 'miniboss') {
-          e.freezeTimer = Math.max(e.freezeTimer, 1.8);
+          e.freezeTimer = Math.max(e.freezeTimer, p.frostFreezeDuration);
           e.chillStacks = 0;
           this.spawnFloatingText(e.x, e.y - e.radius - 14, 'ĐÓNG BĂNG!', '#c9f0ff', 13);
         }
@@ -1615,9 +1689,16 @@ export class GameEngine {
             if (Math.hypot(e.x - h.x, e.y - h.y) <= h.radius + e.radius) {
               e.burnTimer = Math.max(e.burnTimer, 2.2);
               const mult = e.kind === 'swarm' ? 1.55 : 1; // Swarm melts in fire!
+              if (this.player.pyroCataclysm && e.kind === 'swarm') {
+                const dx = h.x - e.x;
+                const dy = h.y - e.y;
+                const d = Math.hypot(dx, dy) || 1;
+                e.x += (dx / d) * 14;
+                e.y += (dy / d) * 14;
+              }
               this.damageEnemy(
                 e,
-                Math.round(h.damage * mult),
+                Math.round(h.damage * mult * this.player.pyroBurnDamageMult),
                 false,
                 false,
                 '#ffaa55',
@@ -2021,7 +2102,10 @@ export class GameEngine {
         e.burnTickTimer -= dt;
         if (e.burnTickTimer <= 0) {
           e.burnTickTimer = 0.45;
-          const burnDmg = Math.max(6, Math.round(p.damage * 0.42));
+          const burnDmg = Math.max(
+            6,
+            Math.round(p.damage * 0.42 * p.pyroBurnDamageMult)
+          );
           const dead = this.damageEnemy(e, burnDmg, false, false, '#f59e58', true);
           if (dead) continue;
         }
@@ -2323,9 +2407,9 @@ export class GameEngine {
           this.spawnFirePool(
             proj.x,
             proj.y,
-            Math.max(54, proj.splashRadius * 0.95),
+            Math.max(54, proj.splashRadius * 0.95) * p.pyroPoolRadiusMult,
             Math.max(10, Math.round(proj.damage * 0.46)),
-            3.2 + p.pierce * 0.65
+            3.2 + p.pyroPoolDurationBonus
           );
           this.spawnShockwave(proj.x, proj.y, Math.max(58, proj.splashRadius), '#e07a38', 2.5);
         }
@@ -2355,26 +2439,35 @@ export class GameEngine {
           const d = Math.hypot(dx, dy);
           if (d <= p.radius + 32 + proj.radius && d > 8) {
             const dot = (dx * Math.cos(p.angle) + dy * Math.sin(p.angle)) / d;
-            if (dot >= 0.42) {
+            if (dot >= p.wardenShieldArcCos) {
               proj.fromEnemy = false;
               proj.vx = -proj.vx * 1.45;
               proj.vy = -proj.vy * 1.45;
-              proj.damage = Math.max(24, Math.round(p.damage * 1.15));
+              proj.damage = Math.max(24, Math.round(p.damage * p.wardenReflectMult));
               proj.color = '#ffe28a';
               proj.life = 1.6;
               proj.armorPiercing = true;
               proj.hitIds.clear();
+              if (p.wardenAegisHeal) {
+                p.hp = Math.min(p.maxHp, p.hp + 4);
+              }
               this.spawnBurst(proj.x, proj.y, '#ffe28a', 7, 150);
               this.spawnShockwave(proj.x, proj.y, 40, '#e0b35a', 2.4);
               this.sound.playPickup();
               if (!p.hammerCharged) {
                 p.shieldBlocks += 1;
-                if (p.shieldBlocks >= 3) {
+                if (p.shieldBlocks >= p.wardenBlocksNeeded) {
                   p.hammerCharged = true;
                   this.spawnFloatingText(p.x, p.y - 36, 'CHÙY ĐẦY LỰC!', '#ffe28a', 15);
                   this.sound.playOverdrive();
                 } else {
-                  this.spawnFloatingText(p.x, p.y - 28, `CHẶN ${p.shieldBlocks}/3`, '#f0d08a', 12);
+                  this.spawnFloatingText(
+                    p.x,
+                    p.y - 28,
+                    `CHẶN ${p.shieldBlocks}/${p.wardenBlocksNeeded}`,
+                    '#f0d08a',
+                    12
+                  );
                 }
               }
               continue;
@@ -2401,7 +2494,20 @@ export class GameEngine {
           if (proj.slowOnHit > 0) e.slowTimer = Math.max(e.slowTimer, proj.slowOnHit);
           if (proj.burnOnHit > 0) e.burnTimer = Math.max(e.burnTimer, proj.burnOnHit);
           if (proj.appliesVoidMark) {
-            e.voidMarkTimer = 5.0;
+            e.voidMarkTimer = p.voidMarkDuration;
+          }
+          if (proj.isCrit && p.bowChargeExplode && p.attack === 'bow') {
+            p.skillTimer = Math.max(0, p.skillTimer - p.skillMaxCooldown * 0.1);
+          }
+          if ((proj.bowCharge ?? 0) > 0.7 && p.bowChargeExplode) {
+            this.spawnShockwave(proj.x, proj.y, 72, '#8ee0d1', 2.6);
+            for (let k = this.enemies.length - 1; k >= 0; k--) {
+              const other = this.enemies[k];
+              if (!other || other.id === e.id) continue;
+              if (Math.hypot(other.x - proj.x, other.y - proj.y) <= 72 + other.radius) {
+                this.damageEnemy(other, Math.round(proj.damage * 0.45), true, false, '#8ee0d1', true);
+              }
+            }
           }
           this.damageEnemy(
             e,
@@ -2416,9 +2522,9 @@ export class GameEngine {
             this.spawnFirePool(
               proj.x,
               proj.y,
-              Math.max(54, proj.splashRadius * 0.95),
+              Math.max(54, proj.splashRadius * 0.95) * p.pyroPoolRadiusMult,
               Math.max(10, Math.round(proj.damage * 0.46)),
-              3.2 + p.pierce * 0.65
+              3.2 + p.pyroPoolDurationBonus
             );
           }
 
@@ -2486,10 +2592,24 @@ export class GameEngine {
     if (enemy.freezeTimer > 0 && customColor !== '#f59e58' && customColor !== '#ffaa55') {
       enemy.freezeTimer = 0;
       enemy.chillStacks = 0;
-      finalAmount = Math.round(finalAmount * 1.45);
+      finalAmount = Math.round(finalAmount * (1 + this.player.frostShatterBonus));
       displayColor = '#bceaff';
       this.spawnBurst(enemy.x, enemy.y, '#bceaff', 8, 220);
       this.spawnFloatingText(enemy.x, enemy.y - enemy.radius - 18, 'VỠ BĂNG!', '#c9f0ff', 13);
+      if (this.player.frostPermafrost) {
+        for (let s = 0; s < 6; s++) {
+          const sa = (Math.PI * 2 * s) / 6;
+          this.spawnPlayerProjectile(
+            enemy.x,
+            enemy.y,
+            sa,
+            Math.round(this.player.damage * 0.7),
+            true,
+            1,
+            { color: '#bceaff', speedMult: 0.95, radius: 5 }
+          );
+        }
+      }
     }
 
     enemy.hp -= finalAmount;
@@ -2551,9 +2671,12 @@ export class GameEngine {
 
     // Ember Pyromancer: burning enemies explode & spread fire on death!
     if (e.burnTimer > 0 && this.player.attack === 'fireball') {
-      const spreadR = 92;
+      const spreadR = 92 * this.player.pyroSpreadRadiusMult;
       this.spawnShockwave(e.x, e.y, spreadR, '#ff9a44', 2.4);
-      const spreadDmg = Math.max(8, Math.round(this.player.damage * 0.55));
+      const spreadDmg = Math.max(
+        8,
+        Math.round(this.player.damage * 0.55 * this.player.pyroBurnDamageMult)
+      );
       for (let k = this.enemies.length - 1; k >= 0; k--) {
         const other = this.enemies[k];
         if (!other) continue;
@@ -2757,7 +2880,7 @@ export class GameEngine {
     this.spawnShockwave(p.x, p.y, 150, '#e8c984', 4);
     this.sound.playLevelUp();
 
-    const choices = rollUpgradeChoices(this.upgradeLevels, 3);
+    const choices = rollUpgradeChoices(this.upgradeLevels, this.player.classId, 3);
     if (choices.length === 0) {
       p.hp = Math.min(p.maxHp, p.hp + 30);
       this.score += 500;

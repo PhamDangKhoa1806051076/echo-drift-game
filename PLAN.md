@@ -173,6 +173,18 @@
 - [x] **Sửa bug Endless Mảnh Linh Hồn:** chỉ cộng phần chênh lệch so với lần ghi trước trong cùng một trận.
 - [x] **Giữ chuẩn 60 FPS:** Không dùng `ctx.filter`, `ctx.createPattern` hay `backdrop-filter`; vùng cháy & bình băng dùng glow bake sẵn (`fireGlow`, `frostGlow`).
 
+### V3.4 — Đã Hoàn Thành Trên Nhánh `feat/v3.4-hero-upgrade-decks`: Bộ Thẻ Nâng Cấp Riêng Cho Từng Nhân Vật
+- [x] **Lọc bộ thẻ theo lớp nhân vật (`upgrades.ts`, `types.ts`, `engine.ts`):** Loại bỏ hoàn toàn thẻ tầm xa (`multiShot`, `pierce`, `evoSoulPiercer`, `splashFire` cũ — giữ lại kiểu dữ liệu `classes: []` để lịch sử trận cũ vẫn đọc được).
+- [x] **9 thẻ dùng chung + 2 Tiến Hóa chung:** `Chiến Ý Cổ Ngữ`, `Nhịp Đồng Hồ`, `Dư Chấn Thời Gian`, `Song Ảnh`, `Bước Chân Gió`, `Giáp Hộ Thân`, `Đèn Hút Hồn`, `Ấn Chí Mạng`, `Khắc Chế Cổ Ngữ` + *Siêu Tân Tinh Echo*, *Bộ Pháp Bão Tố*.
+- [x] **24 thẻ riêng (3 thẻ + 1 Tiến Hóa cho mỗi nhân vật):**
+  - **Chrono Ranger:** *Mưa Tên Quạt*, *Tiễn Xuyên Giáp*, *Dây Cung Thời Gian* → *Thần Tiễn Đồng Hồ*.
+  - **Ashen Duelist:** *Đao Khí Tro Tàn*, *Vũ Điệu Song Đao*, *Bộ Pháp Ảnh Kiếm* → *Kiếm Bão Tro Tàn*.
+  - **Gilded Warden:** *Địa Chấn Chùy*, *Thần Khiên Phản Lực*, *Sóng Chùy Rung Chuyển* → *Lôi Chùy Bất Hoại*.
+  - **Ember Pyromancer:** *Dầu Tro Bùng Cháy*, *Liên Hoàn Cầu Lửa*, *Tro Tàn Lan Tỏa* → *Biển Lửa Tàn Tích*.
+  - **Frost Alchemist:** *Túi Bình Vĩnh Cửu*, *Băng Giá Giòn Vỡ*, *Sương Đông Cứng Rắn* → *Kỷ Băng Hà*.
+  - **Void Stalker:** *Loạt Dao Bóng Tối*, *Ấn Ký Vỡ Vụn*, *Bước Nhảy Khe Nứt* → *Đoạt Hồn Hư Không*.
+- [x] **Giao diện minh bạch:** `UpgradeModal.tsx` gắn nhãn tên nhân vật trên thẻ riêng; `HeroSelectScreen.tsx` hiển thị dải chip bộ thẻ riêng của từng nhân vật.
+
 ### ▶ VIỆC LÀM TIẾP THEO — Cân Bằng Thực Chiến & Mở Rộng V3.5/V4
 
 > **Yêu cầu:** mỗi nhân vật có cơ chế khác nhau, không phải ai cũng đánh bằng cách bắn. Cách đánh quái cũng khác nhau. Tìm hiểu các game hầm ngục, game idle, sinh tồn 2D và Soul Knight để tham khảo, không sao chép.

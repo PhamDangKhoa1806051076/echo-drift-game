@@ -42,6 +42,11 @@ export function UpgradeModal({
               <div className="upgrade-card-top">
                 <span className="upgrade-rarity">
                   {RARITY_LABEL[choice.rarity]}
+                  {choice.classTag && (
+                    <em className="upgrade-class-tag" style={{ color: choice.accent }}>
+                      {' '}· {choice.classTag}
+                    </em>
+                  )}
                 </span>
                 <kbd>{idx + 1}</kbd>
               </div>

@@ -83,21 +83,54 @@ export type EnemyKind =
   | 'boss';
 
 export type UpgradeId =
+  // Universal core cards
   | 'damage'
   | 'fireRate'
-  | 'multiShot'
-  | 'pierce'
   | 'echoPower'
   | 'echoCharges'
   | 'moveSpeed'
   | 'maxHp'
   | 'magnet'
   | 'critChance'
-  | 'splashFire'
   | 'skillHaste'
-  | 'evoChronoNova'
+  // Legacy IDs kept for historical run records
+  | 'multiShot'
+  | 'pierce'
+  | 'splashFire'
   | 'evoSoulPiercer'
-  | 'evoTempestStride';
+  // Universal evolutions
+  | 'evoChronoNova'
+  | 'evoTempestStride'
+  // Chrono Ranger (bow)
+  | 'rangerVolley'
+  | 'rangerPierce'
+  | 'rangerDraw'
+  | 'evoRangerStorm'
+  // Ashen Duelist (blades)
+  | 'duelistReach'
+  | 'duelistWhirl'
+  | 'duelistFlow'
+  | 'evoDuelistTempest'
+  // Gilded Warden (hammer)
+  | 'wardenQuake'
+  | 'wardenAegis'
+  | 'wardenCrater'
+  | 'evoWardenColossus'
+  // Ember Pyromancer (fireball)
+  | 'pyroSpread'
+  | 'pyroCluster'
+  | 'pyroInferno'
+  | 'evoPyroCataclysm'
+  // Frost Alchemist (flask)
+  | 'frostSatchel'
+  | 'frostBrittle'
+  | 'frostDeep'
+  | 'evoFrostPermafrost'
+  // Void Stalker (dagger)
+  | 'voidFan'
+  | 'voidBrand'
+  | 'voidShadow'
+  | 'evoVoidRift';
 
 export type UpgradeRarity = 'common' | 'rare' | 'epic' | 'evolution';
 
@@ -209,6 +242,37 @@ export interface Player {
   hammerCharged: boolean;
   dashTrailTimer: number; // (Pyro)
   dashHitIds: Set<number>;
+  // Hero-specific upgrade card modifiers
+  bowDrawSpeed: number;
+  bowMaxChargeBonus: number;
+  bowChargeExplode: boolean;
+  meleeRangeMult: number;
+  duelistWhirlMult: number;
+  duelistDashRefund: number;
+  duelistDashDamageMult: number;
+  duelistDoubleWhirl: boolean;
+  wardenSlamRadiusMult: number;
+  wardenKnockbackMult: number;
+  wardenShieldArcCos: number;
+  wardenReflectMult: number;
+  wardenBlocksNeeded: number;
+  wardenAftershock: number;
+  wardenAegisHeal: boolean;
+  pyroPoolRadiusMult: number;
+  pyroPoolDurationBonus: number;
+  pyroBurnDamageMult: number;
+  pyroSpreadRadiusMult: number;
+  pyroCataclysm: boolean;
+  frostMaxFlasksBonus: number;
+  frostFlaskRadiusMult: number;
+  frostShatterBonus: number;
+  frostFreezeDuration: number;
+  frostPermafrost: boolean;
+  voidMarkDamageMult: number;
+  voidMarkDuration: number;
+  voidSwapRadiusMult: number;
+  voidMarkRefund: number;
+  voidChainMark: boolean;
   // Signature active skill (F / Right Click)
   skillTimer: number;
   skillMaxCooldown: number;
@@ -406,6 +470,8 @@ export interface UpgradeDefinition {
   maxLevel: number;
   accent: string;
   icon: string;
+  /** If set, this card only appears in the upgrade pool for these hero classes. */
+  classes?: HeroClassId[];
   requires?: Partial<Record<UpgradeId, number>>;
   apply: (player: Player) => void;
 }
@@ -420,6 +486,7 @@ export interface UpgradeChoice {
   maxLevel: number;
   accent: string;
   icon: string;
+  classTag?: string;
 }
 
 export interface SaveData extends GameSettings {

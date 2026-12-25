@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { heroArtUrl } from '../game/assets';
 import { HERO_CLASSES } from '../game/meta';
 import type { GameSnapshot, HeroClassId } from '../game/types';
+import { UPGRADES } from '../game/upgrades';
 import { HeroPortrait } from './HeroPortrait';
 
 interface HeroSelectScreenProps {
@@ -22,6 +23,9 @@ export function HeroSelectScreen({
   const [previewId, setPreviewId] = useState<HeroClassId>(snapshot.selectedClass);
   const hero =
     HERO_CLASSES.find((c) => c.id === previewId) ?? HERO_CLASSES[0];
+  const heroCards = UPGRADES.filter(
+    (u) => u.classes?.length === 1 && u.classes[0] === hero.id
+  );
   const isUnlocked = snapshot.unlockedClasses.includes(hero.id);
   const isSelected = snapshot.selectedClass === hero.id;
   const canAfford = snapshot.soulShards >= hero.unlockCost;
@@ -130,6 +134,26 @@ export function HeroSelectScreen({
                 <p className="skill-preview-desc">{hero.skill.description}</p>
               </div>
             </div>
+
+            {/* Hero-exclusive upgrade deck preview */}
+            {heroCards.length > 0 && (
+              <div className="hero-deck-preview">
+                <div className="hero-deck-label">BỘ THẺ NÂNG CẤP RIÊNG</div>
+                <div className="hero-deck-chips">
+                  {heroCards.map((card) => (
+                    <span
+                      key={card.id}
+                      className={`hero-deck-chip ${card.rarity === 'evolution' ? 'hero-deck-chip--evo' : ''}`}
+                      style={{ color: card.accent, borderColor: `${card.accent}55` }}
+                      title={card.description}
+                    >
+                      {card.icon}{' '}
+                      {card.title.replace(/^TIẾN HÓA:\s*/, '')}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
         </section>
 
