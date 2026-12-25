@@ -38,6 +38,30 @@ export type HeroClassId =
   | 'frost'
   | 'void';
 
+export type HeroAttackKind =
+  | 'bow'
+  | 'blades'
+  | 'hammer'
+  | 'fireball'
+  | 'flask'
+  | 'dagger';
+
+export type HazardKind = 'fire' | 'flask';
+
+export interface HazardZone {
+  id: number;
+  kind: HazardKind;
+  x: number;
+  y: number;
+  radius: number;
+  life: number;
+  maxLife: number;
+  damage: number;
+  tickTimer: number;
+  armTimer: number;
+  color: string;
+}
+
 export type DungeonMapId = 'ruins' | 'crypt' | 'forge';
 
 export type MetaUpgradeId =
@@ -116,6 +140,10 @@ export interface HeroClassDefinition {
   name: string;
   title: string;
   role: string;
+  attack: HeroAttackKind;
+  attackName: string;
+  attackDescription: string;
+  echoNote: string;
   tagline: string;
   lore: string;
   accent: string;
@@ -144,6 +172,7 @@ export interface MetaUpgradeDefinition {
 
 export interface Player {
   classId: HeroClassId;
+  attack: HeroAttackKind;
   x: number;
   y: number;
   vx: number;
@@ -154,7 +183,7 @@ export interface Player {
   maxHp: number;
   speed: number;
   damage: number;
-  fireRate: number; // shots per second
+  fireRate: number; // attacks per second
   fireTimer: number;
   projectileSpeed: number;
   projectileCount: number;
@@ -172,6 +201,14 @@ export interface Player {
   level: number;
   invulnTimer: number;
   hitFlash: number;
+  // Class-specific combat rhythm state
+  attackComboStep: number;
+  bowCharge: number; // 0..1 (Ranger)
+  lastBowCharge: number;
+  shieldBlocks: number; // 0..3 (Warden)
+  hammerCharged: boolean;
+  dashTrailTimer: number; // (Pyro)
+  dashHitIds: Set<number>;
   // Signature active skill (F / Right Click)
   skillTimer: number;
   skillMaxCooldown: number;
@@ -209,6 +246,10 @@ export interface EchoClone {
   volleyFired: boolean;
   spawnAge: number;
   castFlash: number;
+  bowCharge?: number;
+  taunt?: boolean;
+  icePillar?: boolean;
+  swapUsed?: boolean;
 }
 
 export interface Shockwave {
@@ -239,6 +280,10 @@ export interface Projectile {
   hitIds: Set<number>;
   fromEnemy: boolean;
   color: string;
+  spawnFirePool?: boolean;
+  bowCharge?: number;
+  appliesVoidMark?: boolean;
+  armorPiercing?: boolean;
 }
 
 export interface Enemy {
@@ -258,8 +303,11 @@ export interface Enemy {
   scoreValue: number;
   hitFlash: number;
   slowTimer: number;
+  chillStacks: number;
+  freezeTimer: number;
   burnTimer: number;
   burnTickTimer: number;
+  voidMarkTimer: number;
   attackTimer: number;
   telegraphTimer: number;
   dashTimer: number;
@@ -300,7 +348,7 @@ export interface AttackFlare {
   life: number;
   maxLife: number;
   color: string;
-  kind: 'muzzle' | 'slash' | 'stomp' | 'frost';
+  kind: 'muzzle' | 'slash' | 'stomp' | 'frost' | 'slam' | 'mark';
 }
 
 export interface XpOrb {
@@ -418,11 +466,17 @@ export interface GameSnapshot extends GameSettings {
   dashCharges: number;
   dashMaxCharges: number;
   dashRechargeProgress: number; // 0..1
-  // Active Signature Skill (F)
+  // Active Signature Skill (F) & class rhythm hint
   skillName: string;
   skillIcon: string;
   skillReadyProgress: number; // 0..1
   skillCooldownLeft: number;
+  heroAttack: HeroAttackKind;
+  bowCharge: number; // 0..1
+  shieldBlocks: number; // 0..3
+  hammerCharged: boolean;
+  activeFlasks: number;
+  canSwapEcho: boolean;
   // Combo & Chrono Overdrive
   combo: number;
   comboProgress: number; // 0..1

@@ -91,6 +91,28 @@ export function HeroSelectScreen({
               ))}
             </div>
 
+            {/* Distinct basic attack & Echo mechanic preview */}
+            <div className="skill-preview-row">
+              <div
+                className="skill-preview-icon"
+                style={{ color: hero.accent, borderColor: `${hero.accent}66` }}
+              >
+                ◈
+              </div>
+              <div>
+                <div className="skill-preview-title">
+                  <span>{hero.attackName}</span>
+                  <small className="mono">ĐÁNH THƯỜNG</small>
+                </div>
+                <p className="skill-preview-desc">
+                  {hero.attackDescription}
+                </p>
+                <p className="skill-preview-echo" style={{ color: hero.accent }}>
+                  Echo: {hero.echoNote}
+                </p>
+              </div>
+            </div>
+
             {/* Active signature skill preview separated by thin top hairline */}
             <div className="skill-preview-row">
               <div

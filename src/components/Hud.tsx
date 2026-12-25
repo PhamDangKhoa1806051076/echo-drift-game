@@ -143,7 +143,7 @@ export function Hud({
       <div className="hud-action-dock">
         <div className="action-slot">
           <span className="action-label">
-            ECHO <kbd>SPACE</kbd>
+            {snapshot.canSwapEcho ? 'ĐỔI CHỖ' : 'ECHO'} <kbd>SPACE</kbd>
           </span>
           <div className="dash-pips">
             {Array.from({ length: snapshot.dashMaxCharges }).map((_, idx) => {
@@ -200,6 +200,31 @@ export function Hud({
             <div className="od-bar-fill" style={fillTo(odRatio)} />
           </div>
         </button>
+
+        {snapshot.heroAttack === 'hammer' && (
+          <div className="action-slot action-slot--rhythm">
+            <span className="action-label">
+              {snapshot.hammerCharged ? 'CHÙY SẴN SÀNG' : 'KHIÊN CHẶN'}
+            </span>
+            <strong className="rhythm-value mono">
+              {snapshot.hammerCharged ? '★ MAX' : `${snapshot.shieldBlocks}/3`}
+            </strong>
+          </div>
+        )}
+        {snapshot.heroAttack === 'flask' && (
+          <div className="action-slot action-slot--rhythm">
+            <span className="action-label">BÌNH BẪY</span>
+            <strong className="rhythm-value mono">{snapshot.activeFlasks}</strong>
+          </div>
+        )}
+        {snapshot.heroAttack === 'bow' && snapshot.bowCharge > 0.15 && (
+          <div className="action-slot action-slot--rhythm">
+            <span className="action-label">GIƯƠNG CUNG</span>
+            <strong className="rhythm-value mono">
+              {Math.round(snapshot.bowCharge * 100)}%
+            </strong>
+          </div>
+        )}
       </div>
     </div>
   );

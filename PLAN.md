@@ -100,7 +100,7 @@
 - [x] **Nhạc nền nhẹ (BGM):** Ambient drone + giai điệu ngũ cung thứ bằng Web Audio API trong `audio.ts`, có nút bật/tắt `BGM` riêng biệt với `SFX`.
 - [x] **Hình riêng cho từng nhân vật** (xong ở V3.1).
 - [ ] **Hình riêng cho `enemy_miniboss.png`** (nếu tìm được pack phù hợp trên `itch.io`).
-- [ ] **Mảnh Linh Hồn bị cộng hai lần ở Endless:** thắng rồi chơi tiếp, lúc chết `recordStats` tính lại cả trận và cộng thêm lần nữa. Nếu không cố ý thì chỉ nên cộng phần chênh so với `lastRunShards`.
+- [x] **Mảnh Linh Hồn bị cộng hai lần ở Endless:** Đã sửa ở V3.3 — `recordStats` chỉ cộng phần chênh lệch `delta = max(0, earned - lastRunShards)` thay vì cộng lại toàn bộ ván.
 - [ ] **Cân bằng độ khó (Playtest 1–5 phút):** Tinh chỉnh tốc độ spawn wave 3–6, máu `WARDEN ALPHA` (`1850`) và `CHRONO SOVEREIGN` (`4200`), lượng rơi XP và tốc độ hồi `Echo Dash`.
 - [ ] **Kiểm chứng màn Level-Up & Boss Fight:** Chơi thực tế qua `03:00` và `05:00` để đảm bảo UI thanh máu Boss, banner cảnh báo và thẻ nâng cấp hiển thị đẹp, không đè nhau.
 
@@ -160,7 +160,20 @@
 - [x] **Cấu hình môi trường:** `.env.example` (lên Git) và `.env.local` (gitignore, chỉ dùng Publishable Key `VITE_SUPABASE_PUBLISHABLE_KEY`).
 - [ ] **Bảo mật nâng cao (tùy chọn sau này):** Chuyển luồng ghi điểm sang Edge Function / RPC xác thực để chống chỉnh sửa điểm từ phía client.
 
-### ▶ VIỆC LÀM TIẾP THEO — Mỗi Nhân Vật Một Cơ Chế Chiến Đấu Riêng
+### V3.3 — Đã Hoàn Thành Trên Nhánh `feat/v3.3-hero-combat-mechanics`: 6 Cơ Chế Chiến Đấu Riêng Biệt
+- [x] **Mỗi nhân vật một kiểu đánh thường & Echo riêng (`types.ts`, `meta.ts`, `engine.ts`, `renderer.ts`):**
+  - **Chrono Ranger (`bow`):** Cung giương lực — đứng yên để tích lực (`0–100%`, tối đa `+75% ST`, `+2` xuyên, tên vàng xuyên giáp); Echo bắn lại đúng lực đã giương.
+  - **Ashen Duelist (`blades`):** Song đao cận chiến 3 nhịp — 2 nhát quét trước mặt, nhát thứ 3 xoay **360°** phá đạn địch; chém trúng hồi nhanh Dash; lướt xuyên qua quái cũng chém.
+  - **Gilded Warden (`hammer`):** Nện chùy diện rộng xuyên giáp Bruiser; **khiên phía trước** chặn & phản đạn địch — chặn đủ 3 phát cú nện kế **Bùng Chùy** (`+85% ST`, xóa đạn); Echo khiêu khích quái lao vào.
+  - **Ember Pyromancer (`fireball`):** Cầu lửa để lại **vũng cháy** trên sàn (`3.2s+`); quái chết khi cháy nổ lan lửa sang con cạnh bên; lướt để lại vệt lửa; khắc chế mạnh *Swarm* (`×1.55 ST` trong lửa).
+  - **Frost Alchemist (`flask`):** Đặt tối đa `3–6` **bình băng bẫy** nổ khi quái chạm; `2` cộng dồn lạnh → **ĐÓNG BĂNG** cứng (cản đường con sau); đánh vỡ băng gây `+45% ST` + mảnh băng; Echo hóa trụ băng chặn đường.
+  - **Void Stalker (`dagger`):** Phi dao gắn **Ấn Hư Không**; lướt xuyên quái có ấn kích nổ **chắc chắn chí mạng** và hồi `0.25s` Dash; bấm `SPACE` khi Echo còn sống để **đổi chỗ tức thì** miễn phí.
+- [x] **Phản ứng quái mới:** *Bruiser* giảm `25%` ST đạn từ phía trước (chùy/song đao/Echo/băng xuyên giáp); *Shooter* bị khiên Warden phản đạn; *Swarm* chịu `×1.55 ST` trong vùng cháy; quái *đóng băng* chặn đường quái đi sau.
+- [x] **Sửa giao diện & thẻ:** Cập nhật `HeroSelectScreen.tsx` (hiện đòn đánh thường, cơ chế Echo, nhãn chỉ số chuẩn), `Hud.tsx` (bộ đếm giương cung / khiên chặn / bình bẫy / gợi ý `ĐỔI CHỖ`), `upgrades.ts` (mô tả tương thích cả 6 kiểu đánh).
+- [x] **Sửa bug Endless Mảnh Linh Hồn:** chỉ cộng phần chênh lệch so với lần ghi trước trong cùng một trận.
+- [x] **Giữ chuẩn 60 FPS:** Không dùng `ctx.filter`, `ctx.createPattern` hay `backdrop-filter`; vùng cháy & bình băng dùng glow bake sẵn (`fireGlow`, `frostGlow`).
+
+### ▶ VIỆC LÀM TIẾP THEO — Cân Bằng Thực Chiến & Mở Rộng V3.5/V4
 
 > **Yêu cầu:** mỗi nhân vật có cơ chế khác nhau, không phải ai cũng đánh bằng cách bắn. Cách đánh quái cũng khác nhau. Tìm hiểu các game hầm ngục, game idle, sinh tồn 2D và Soul Knight để tham khảo, không sao chép.
 
@@ -192,12 +205,12 @@ Nguồn: Soul Knight ([nhân vật](https://soul-knight.fandom.com/wiki/Characte
 **Quái cũng nên phản ứng khác:** *Bruiser* có giáp mặt trước, đánh sau lưng hoặc dùng chùy mới đau. *Shooter* bị khiên phản lại đạn. *Swarm* chết nhanh trong vùng cháy. *Chaser* bị đóng băng thì cản đường con phía sau.
 
 **Cách làm trong code:**
-- [ ] Thêm trường `attack` vào `HeroClassDefinition` (`types.ts`, `meta.ts`), rồi rẽ nhánh ở một chỗ trong `engine.ts` thay cho lời gọi `firePlayerVolley`, giống cách `triggerSignatureSkill` đang làm cho phím `F`.
-- [ ] Bóng Echo gọi lại đúng đòn đó (`updateEchos` hiện cũng gọi `firePlayerVolley`), nên mỗi nhân vật tự có Echo riêng.
-- [ ] Làm *Ashen Duelist* trước: khác nhất và tái dùng được code chém vùng của *Bán Nguyệt Trảm*. Sau đó là Warden, Pyromancer, Frost, Void, cuối cùng là Ranger.
-- [ ] Cho 4 thẻ chỉ hợp với đạn (`Tam Phân Ảnh`, `Xuyên Giáp Cổ`, `Hỏa Ấn Tro Tàn`, `Xuyên Tâm Linh Hồn`) một tác dụng tương ứng với từng kiểu đánh, ví dụ thêm nhát chém, thêm vũng lửa, thêm bình.
-- [ ] Sửa lại 4 thanh chỉ số và lời mô tả ở trang Chọn nhân vật cho khớp (đang ghi "Tốc bắn" cho cả người đánh gần).
-- [ ] **Xong khi:** che hình đi vẫn đoán được đang chơi ai, nhân vật nào cũng qua được mốc `03:00` và `05:00`, và vẫn đủ 60 FPS với 120 quái.
+- [x] Thêm trường `attack` vào `HeroClassDefinition` (`types.ts`, `meta.ts`), rồi rẽ nhánh ở `performHeroAttack` trong `engine.ts` thay cho lời gọi `firePlayerVolley`, giống cách `triggerSignatureSkill` đang làm cho phím `F`.
+- [x] Bóng Echo gọi lại đúng đòn đó (`updateEchos` gọi `performHeroAttack`), nên mỗi nhân vật tự có Echo riêng.
+- [x] Đã làm đủ cả 6 nhân vật (*Ashen Duelist*, *Gilded Warden*, *Ember Pyromancer*, *Frost Alchemist*, *Void Stalker*, *Chrono Ranger*).
+- [x] Đã cập nhật 4 thẻ (`Tam Phân Ảnh`, `Xuyên Giáp Cổ`, `Hỏa Ấn Tro Tàn`, `Xuyên Tâm Linh Hồn`) để tương thích cả 6 kiểu đánh.
+- [x] Đã sửa lại 4 thanh chỉ số và lời mô tả ở trang Chọn nhân vật cho khớp.
+- [ ] **Playtest cân bằng:** Kiểm chứng từng nhân vật vượt mốc `03:00` và `05:00`, tinh chỉnh sát thương nếu lớp nào quá mạnh/yếu.
 
 ### V3.5 / V4 — Ý Tưởng Khác Biệt Để Đưa Game Ra Thị Trường
 - [ ] **Phòng / Sự Kiện Hầm Ngục Động (Dynamic Dungeon Rooms):** Cứ mỗi 90s mở cổng *Bệ Tế Huyết Ấn* hoặc *Hòm Cổ Ngữ* ngay trong đấu trường (đứng giữ vòng `4s` để mở khóa Relic hiếm / Boss phụ).

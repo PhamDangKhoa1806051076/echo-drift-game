@@ -30,8 +30,8 @@ export const UPGRADES: UpgradeDefinition[] = [
   {
     id: 'multiShot',
     title: 'Tam Phân Ảnh',
-    description: 'Phóng thêm tia đạn hình quạt mỗi lần tấn công (Echo cũng được hưởng).',
-    statLabel: '+1 Tia đạn',
+    description: 'Thêm tia đạn, mở rộng đường chém/chùy, thêm vũng cháy hoặc số bình băng tối đa.',
+    statLabel: '+1 Tia / +Phạm vi & Số bẫy',
     rarity: 'epic',
     maxLevel: 4,
     accent: '#f0c97a',
@@ -43,8 +43,8 @@ export const UPGRADES: UpgradeDefinition[] = [
   {
     id: 'pierce',
     title: 'Xuyên Giáp Cổ',
-    description: 'Đạn xuyên qua nhiều kẻ địch trước khi tan biến thành bụi sáng.',
-    statLabel: '+1 Xuyên thấu',
+    description: 'Đạn xuyên sâu hơn; cận chiến phá giáp Bruiser; lửa cháy lâu hơn; bẫy băng rộng hơn.',
+    statLabel: '+1 Xuyên / +Phá giáp & Bền bẫy',
     rarity: 'rare',
     maxLevel: 4,
     accent: '#9bb5d6',
@@ -141,8 +141,8 @@ export const UPGRADES: UpgradeDefinition[] = [
   {
     id: 'splashFire',
     title: 'Hỏa Ấn Tro Tàn',
-    description: 'Mỗi phát bắn nổ lan sát thương nhỏ và thiêu đốt kẻ địch.',
-    statLabel: 'Nổ lan + Thiêu đốt 2s',
+    description: 'Nổ lan & thiêu đốt; nhân vật cận chiến và bình băng cũng bùng lửa khi trúng.',
+    statLabel: '+Nổ lan & Thiêu đốt',
     rarity: 'rare',
     maxLevel: 3,
     accent: '#e07a38',
@@ -185,7 +185,7 @@ export const UPGRADES: UpgradeDefinition[] = [
   {
     id: 'evoSoulPiercer',
     title: 'TIẾN HÓA: Xuyên Tâm Linh Hồn',
-    description: 'Cộng hưởng [Lưỡi Phong Ấn + Xuyên Giáp]: Bắn xuyên sâu hơn kèm tỉ lệ chí mạng cực cao.',
+    description: 'Cộng hưởng [Lưỡi Phong Ấn + Xuyên Giáp]: Xuyên sâu, phá giáp mạnh & tăng vọt chí mạng.',
     statLabel: '+2 Xuyên · +28% Crit · +25% ST',
     rarity: 'evolution',
     maxLevel: 1,

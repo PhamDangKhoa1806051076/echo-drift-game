@@ -2080,3 +2080,22 @@ kbd {
     display: none;
   }
 }
+
+.skill-preview-echo {
+  margin: 4px 0 0;
+  font-size: 12px;
+  font-weight: 500;
+  opacity: 0.92;
+}
+
+.action-slot--rhythm {
+  padding-left: 12px;
+  border-left: 1px solid rgba(216, 178, 108, 0.25);
+  min-width: 78px;
+}
+
+.rhythm-value {
+  font-size: 13px;
+  color: var(--brass-light);
+  letter-spacing: 0.04em;
+}

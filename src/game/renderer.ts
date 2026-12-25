@@ -108,6 +108,8 @@ export class GameRenderer {
   private texts = new Map<string, Sprite>();
   private floor: CanvasRenderingContext2D | null = null;
   private brazierGlow!: HTMLCanvasElement;
+  private fireGlow!: HTMLCanvasElement;
+  private frostGlow!: HTMLCanvasElement;
   private sceneryMap: DungeonMapDefinition | null = null;
   private vignette: HTMLCanvasElement | null = null;
   private dangerVignette!: HTMLCanvasElement;
@@ -213,6 +215,17 @@ export class GameRenderer {
             ? 'rgba(62, 130, 178, 0.11)'
             : 'rgba(196, 102, 42, 0.11)',
         ],
+        [1, 'rgba(0, 0, 0, 0)'],
+      ]);
+      this.fireGlow = bakeGlow(72, [
+        [0, 'rgba(255, 168, 66, 0.58)'],
+        [0.48, 'rgba(224, 96, 36, 0.36)'],
+        [0.82, 'rgba(165, 42, 24, 0.16)'],
+        [1, 'rgba(0, 0, 0, 0)'],
+      ]);
+      this.frostGlow = bakeGlow(72, [
+        [0, 'rgba(156, 226, 255, 0.34)'],
+        [0.55, 'rgba(100, 185, 232, 0.18)'],
         [1, 'rgba(0, 0, 0, 0)'],
       ]);
     }
@@ -462,7 +475,8 @@ export class GameRenderer {
     this.drawXpOrbs(state);
     for (const pk of state.pickups) this.drawPickup(pk);
 
-    // Rings and shadows lie flat on the floor, underneath every character
+    // Rings, hazards and shadows lie flat on the floor, underneath every character
+    this.drawHazards(state);
     for (const echo of state.echos) this.drawEchoGroundRing(echo);
     for (const fl of state.flares) {
       if (fl.kind === 'stomp' || fl.kind === 'frost') this.drawFlare(fl);
@@ -699,6 +713,65 @@ export class GameRenderer {
     ctx.globalAlpha = 1;
   }
 
+  private drawHazards(state: RenderState): void {
+    const { ctx } = this;
+    const t = this.animTime;
+    for (const h of state.hazards) {
+      if (!this.inView(h.x, h.y, h.radius + 16)) continue;
+      if (h.kind === 'fire') {
+        const fade = Math.min(1, h.life / 0.65);
+        const pulse = 0.92 + Math.sin(t * 10 + h.id) * 0.08;
+        const r = h.radius * pulse;
+        ctx.globalAlpha = fade * 0.9;
+        ctx.drawImage(this.fireGlow, h.x - r, h.y - r * 0.72, r * 2, r * 1.44);
+
+        this.place(h.x, h.y, 0, 1, 0.66);
+        ctx.strokeStyle = 'rgba(255, 198, 108, 0.42)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(0, 0, r * 0.74, 0, TAU);
+        ctx.stroke();
+        this.toWorld();
+      } else {
+        // Frost flask trap on ground
+        const armed = h.armTimer <= 0;
+        const blink = h.life < 2.5 && Math.floor(t * 10) % 2 === 0;
+        if (blink) continue;
+        const r = h.radius;
+        ctx.globalAlpha = armed ? 0.65 : 0.35;
+        ctx.drawImage(this.frostGlow, h.x - r * 0.62, h.y - r * 0.42, r * 1.24, r * 0.84);
+
+        this.place(h.x, h.y, 0, 1, 0.56);
+        ctx.strokeStyle = armed ? 'rgba(156, 226, 255, 0.68)' : 'rgba(156, 226, 255, 0.3)';
+        ctx.lineWidth = 1.6;
+        ctx.setLineDash([6, 6]);
+        ctx.beginPath();
+        ctx.arc(0, 0, r * 0.56, 0, TAU);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        this.toWorld();
+
+        // Crisp crystalline flask icon sitting on the floor
+        const bob = Math.sin(t * 4.5 + h.id) * 2;
+        ctx.globalAlpha = 0.96;
+        ctx.fillStyle = '#0e2233';
+        ctx.strokeStyle = '#bceaff';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(h.x, h.y + bob, 9.5, 0, TAU);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#7cc4e8';
+        ctx.beginPath();
+        ctx.arc(h.x, h.y + bob + 1.5, 5.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#f0faff';
+        ctx.fillRect(h.x - 3, h.y + bob - 13, 6, 4);
+      }
+    }
+    ctx.globalAlpha = 1;
+  }
+
   private drawEchoGroundRing(echo: EchoClone): void {
     if (!this.inView(echo.x, echo.y, echo.radius + 4)) return;
     const { ctx } = this;
@@ -706,16 +779,24 @@ export class GameRenderer {
 
     // Expanding muted jade-parchment blast fill
     const fillRadius = echo.radius * (0.16 + 0.84 * Math.pow(progress, 1.35));
-    ctx.fillStyle = '#5ec7b7';
+    ctx.fillStyle = echo.icePillar
+      ? '#7cc4e8'
+      : echo.taunt
+        ? '#e0b35a'
+        : '#5ec7b7';
     ctx.globalAlpha = 0.07 + progress * 0.14;
     ctx.beginPath();
     ctx.arc(echo.x, echo.y, fillRadius, 0, TAU);
     ctx.fill();
 
     // Dashed antique-brass outer rune boundary
-    ctx.strokeStyle = '#d8b26c';
+    ctx.strokeStyle = echo.icePillar
+      ? '#bceaff'
+      : echo.taunt
+        ? '#f5d47a'
+        : '#d8b26c';
     ctx.globalAlpha = 0.35 + progress * 0.48;
-    ctx.lineWidth = 1.8;
+    ctx.lineWidth = echo.taunt ? 2.4 : 1.8;
     ctx.setLineDash([10, 8]);
     ctx.beginPath();
     ctx.arc(echo.x, echo.y, echo.radius, 0, TAU);
@@ -724,11 +805,24 @@ export class GameRenderer {
 
     // Rotating arcane tick arc
     ctx.globalAlpha = 1;
-    ctx.strokeStyle = '#8ee0d1';
+    ctx.strokeStyle = echo.icePillar
+      ? '#9ce2ff'
+      : echo.swapUsed === false
+        ? '#c4b5fd'
+        : '#8ee0d1';
     ctx.lineWidth = 3;
     ctx.beginPath();
     ctx.arc(echo.x, echo.y, 30, -Math.PI / 2, -Math.PI / 2 + TAU * progress);
     ctx.stroke();
+
+    // Frost Alchemist solid ice pillar core ring
+    if (echo.icePillar) {
+      ctx.strokeStyle = 'rgba(210, 245, 255, 0.82)';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(echo.x, echo.y + 4, 24, 0, TAU);
+      ctx.stroke();
+    }
   }
 
   private drawEcho(echo: EchoClone, heroId: HeroClassId): void {
@@ -837,6 +931,42 @@ export class GameRenderer {
         'rgba(240, 208, 138, 0.85)',
         4
       );
+    }
+
+    // Class-specific readable floor tells
+    if (state.phase === 'playing') {
+      if (p.attack === 'bow' && p.bowCharge > 0.08) {
+        this.drawGroundRing(
+          p.x,
+          p.y + 10,
+          35,
+          p.bowCharge > 0.85 ? '#ffe28a' : '#8ee0d1',
+          p.bowCharge > 0.85 ? 4.5 : 3,
+          p.bowCharge
+        );
+      } else if (p.attack === 'hammer') {
+        // Gilded Warden frontal shield arc that blocks & reflects bullets!
+        ctx.strokeStyle = p.hammerCharged
+          ? '#ffe28a'
+          : 'rgba(224, 179, 90, 0.78)';
+        ctx.lineWidth = p.hammerCharged ? 5.5 : 3.5;
+        ctx.beginPath();
+        ctx.arc(
+          p.x,
+          p.y,
+          p.radius + 26,
+          p.angle - 1.12,
+          p.angle + 1.12
+        );
+        ctx.stroke();
+        if (p.shieldBlocks > 0 || p.hammerCharged) {
+          ctx.strokeStyle = 'rgba(255, 240, 194, 0.55)';
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, p.radius + 31, p.angle - 0.8, p.angle + 0.8);
+          ctx.stroke();
+        }
+      }
     }
   }
 
@@ -1032,6 +1162,51 @@ export class GameRenderer {
       ctx.fill();
     }
 
+    // Frozen crystalline ice block around enemy
+    if (e.freezeTimer > 0) {
+      this.toWorld();
+      ctx.globalAlpha = 0.42;
+      ctx.fillStyle = '#9ce2ff';
+      ctx.strokeStyle = '#e6f8ff';
+      ctx.lineWidth = 2;
+      const r = e.radius + 8;
+      ctx.beginPath();
+      ctx.moveTo(e.x, e.y - r * 1.35);
+      ctx.lineTo(e.x + r, e.y - r * 0.25);
+      ctx.lineTo(e.x + r * 0.75, e.y + r * 0.55);
+      ctx.lineTo(e.x - r * 0.75, e.y + r * 0.55);
+      ctx.lineTo(e.x - r, e.y - r * 0.25);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    } else if (e.chillStacks > 0) {
+      // Single chill stack indicator above enemy head
+      this.toWorld();
+      ctx.globalAlpha = 0.9;
+      ctx.fillStyle = '#9ce2ff';
+      ctx.beginPath();
+      ctx.arc(e.x, e.y - h * 0.86, 4, 0, TAU);
+      ctx.fill();
+    }
+
+    // Void Stalker Mark sigil above enemy
+    if (e.voidMarkTimer > 0) {
+      this.toWorld();
+      const my = e.y - h * 0.92 + Math.sin(t * 9 + e.id) * 2.5;
+      ctx.globalAlpha = Math.min(1, e.voidMarkTimer);
+      ctx.fillStyle = '#1b1030';
+      ctx.strokeStyle = '#d8b4fe';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(e.x, my - 9);
+      ctx.lineTo(e.x + 7, my);
+      ctx.lineTo(e.x, my + 9);
+      ctx.lineTo(e.x - 7, my);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+
     // Minimalist HP bar for damaged bruisers
     if (e.kind === 'bruiser' && e.hp < e.maxHp) {
       const bw = 42;
@@ -1086,10 +1261,39 @@ export class GameRenderer {
     } else if (fl.kind === 'slash') {
       this.place(fl.x, fl.y, fl.angle);
       ctx.strokeStyle = fl.color;
-      ctx.lineWidth = 4 * t;
+      ctx.lineWidth = 5 * t;
       ctx.beginPath();
-      ctx.arc(0, 0, fl.radius * (0.85 + (1 - t) * 0.35), -0.9, 0.9);
+      ctx.arc(0, 0, fl.radius * (0.85 + (1 - t) * 0.35), -1.05, 1.05);
       ctx.stroke();
+    } else if (fl.kind === 'slam') {
+      // 360° spinning twin-blade whirl slash
+      this.place(fl.x, fl.y, fl.angle + (1 - t) * 2.8);
+      ctx.strokeStyle = fl.color;
+      ctx.lineWidth = 6 * t;
+      ctx.beginPath();
+      ctx.arc(0, 0, fl.radius * (0.88 + (1 - t) * 0.25), 0, TAU * 0.82);
+      ctx.stroke();
+      ctx.strokeStyle = '#fff5ee';
+      ctx.lineWidth = 2.5 * t;
+      ctx.beginPath();
+      ctx.arc(0, 0, fl.radius * 0.72, Math.PI * 0.3, Math.PI * 1.45);
+      ctx.stroke();
+    } else if (fl.kind === 'mark') {
+      // Void mark star burst
+      this.place(fl.x, fl.y, (1 - t) * 0.8);
+      const r = fl.radius * (0.55 + (1 - t) * 0.75);
+      ctx.fillStyle = fl.color;
+      ctx.beginPath();
+      ctx.moveTo(r, 0);
+      ctx.lineTo(r * 0.22, -r * 0.22);
+      ctx.lineTo(0, -r);
+      ctx.lineTo(-r * 0.22, -r * 0.22);
+      ctx.lineTo(-r, 0);
+      ctx.lineTo(-r * 0.22, r * 0.22);
+      ctx.lineTo(0, r);
+      ctx.lineTo(r * 0.22, r * 0.22);
+      ctx.closePath();
+      ctx.fill();
     } else {
       this.place(fl.x, fl.y, fl.angle);
       const r = fl.radius * (0.6 + (1 - t) * 0.5);

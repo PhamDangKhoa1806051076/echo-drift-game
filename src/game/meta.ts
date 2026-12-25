@@ -11,8 +11,13 @@ export const HERO_CLASSES: HeroClassDefinition[] = [
     id: 'ranger',
     name: 'Chrono Ranger',
     title: 'Kẻ Canh Thời Gian',
-    role: 'CÂN BẰNG',
-    tagline: 'Linh hoạt giữa né tránh, bắn tầm xa và dư chấn Echo.',
+    role: 'XẠ THỦ TẦM XA',
+    attack: 'bow',
+    attackName: 'Cung Giương Lực',
+    attackDescription:
+      'Người duy nhất bắn cung liên tục. Đứng yên để giương cung — tên càng căng càng mạnh (+75% ST) và xuyên thêm quái.',
+    echoNote: 'Bóng Echo bắn lại đúng mũi tên mạnh nhất vừa giương.',
+    tagline: 'Linh hoạt giữa né tránh, đứng vững giương cung và dư chấn Echo.',
     lore: 'Người cuối cùng mang đèn đồng hồ cát cổ bước xuống sân đá Ashen Ruins.',
     accent: '#66c4b5',
     unlockCost: 0,
@@ -24,9 +29,9 @@ export const HERO_CLASSES: HeroClassDefinition[] = [
     },
     stats: [
       { label: 'Máu', value: '100', pct: 68 },
-      { label: 'Tốc bắn', value: '3.1/s', pct: 64 },
-      { label: 'Sát thương', value: '20', pct: 60 },
-      { label: 'Tốc chạy', value: '285', pct: 68 },
+      { label: 'Nhịp đánh', value: '3.1/s', pct: 66 },
+      { label: 'Sát thương', value: '20–35', pct: 68 },
+      { label: 'Tầm đánh', value: 'Xa', pct: 95 },
     ],
     apply: () => {},
   },
@@ -34,8 +39,13 @@ export const HERO_CLASSES: HeroClassDefinition[] = [
     id: 'duelist',
     name: 'Ashen Duelist',
     title: 'Kiếm Khách Tro Tàn',
-    role: 'TỐC ĐÁNH',
-    tagline: 'Đạn xuyên sẵn, nhịp bắn nhanh và lướt Echo liên hoàn.',
+    role: 'CẬN CHIẾN LIÊN HOÀN',
+    attack: 'blades',
+    attackName: 'Song Đao 3 Nhịp',
+    attackDescription:
+      'Chém vòng cung tầm gần theo chuỗi 3 nhát — nhát thứ 3 xoay 360° phá đạn địch. Chém trúng hồi lượt Dash nhanh hơn.',
+    echoNote: 'Lướt xuyên qua quái là chém; bóng Echo xoay kiếm kết liễu.',
+    tagline: 'Áp sát liên hoàn, chém phá đạn và lướt Echo không ngừng nghỉ.',
     lore: 'Chém xuyên màn tro bụi bằng song đao linh hồn và bước lướt không ngừng nghỉ.',
     accent: '#d96f66',
     unlockCost: 0,
@@ -46,26 +56,32 @@ export const HERO_CLASSES: HeroClassDefinition[] = [
       description: 'Chém vòng rộng trước mặt gây sát thương lớn và phá đạn địch.',
     },
     stats: [
-      { label: 'Máu', value: '85', pct: 55 },
-      { label: 'Tốc bắn', value: '4.0/s', pct: 88 },
-      { label: 'Sát thương', value: '20', pct: 62 },
-      { label: 'Tốc chạy', value: '302', pct: 80 },
+      { label: 'Máu', value: '88', pct: 58 },
+      { label: 'Nhịp đánh', value: '3.4/s', pct: 84 },
+      { label: 'Sát thương', value: '26–38', pct: 76 },
+      { label: 'Tầm đánh', value: 'Gần', pct: 34 },
     ],
     apply: (p: Player) => {
-      p.maxHp = 85;
-      p.hp = 85;
-      p.fireRate *= 1.28;
+      p.maxHp = 88;
+      p.hp = 88;
+      p.damage = Math.round(p.damage * 1.3);
+      p.fireRate *= 1.1;
       p.pierce += 1;
-      p.dashMaxCooldown = Math.max(0.9, p.dashMaxCooldown * 0.82);
-      p.speed *= 1.06;
+      p.dashMaxCooldown = Math.max(0.85, p.dashMaxCooldown * 0.8);
+      p.speed *= 1.09;
     },
   },
   {
     id: 'warden',
     name: 'Gilded Warden',
     title: 'Hộ Vệ Hoàng Kim',
-    role: 'PHÒNG THỦ',
-    tagline: 'Máu trâu, sóng nổ Echo rộng và cực mạnh khi gom quái.',
+    role: 'CHÙY & KHIÊN CHẶN',
+    attack: 'hammer',
+    attackName: 'Nện Chùy & Khiên',
+    attackDescription:
+      'Nện chùy diện rộng trước mặt, xuyên giáp Bruiser. Khiên trước mặt phản đạn địch — chặn đủ 3 phát cú nện kế nổ cực lớn.',
+    echoNote: 'Bóng Echo khiêu khích quái lao vào mình trước khi phát nổ.',
+    tagline: 'Máu trâu, chặn phản đạn trước mặt và nện chùy sấm rền gom quái.',
     lore: 'Đứng vững giữa cơn sóng quái bằng khiên ánh kim và dư chấn sấm rền.',
     accent: '#e0b35a',
     unlockCost: 0,
@@ -76,16 +92,17 @@ export const HERO_CLASSES: HeroClassDefinition[] = [
       description: 'Bất tử 1.8s và phát sóng đẩy lùi toàn bộ quái + xóa sạch đạn.',
     },
     stats: [
-      { label: 'Máu', value: '145', pct: 96 },
-      { label: 'Tốc bắn', value: '2.9/s', pct: 56 },
-      { label: 'Sát thương', value: '23', pct: 72 },
-      { label: 'Tốc chạy', value: '268', pct: 54 },
+      { label: 'Máu', value: '150', pct: 98 },
+      { label: 'Nhịp đánh', value: '1.5/s', pct: 36 },
+      { label: 'Sát thương', value: '42', pct: 88 },
+      { label: 'Tầm đánh', value: 'Vừa', pct: 48 },
     ],
     apply: (p: Player) => {
-      p.maxHp = 145;
-      p.hp = 145;
-      p.damage = Math.round(p.damage * 1.15);
-      p.echoDamageMultiplier += 0.28;
+      p.maxHp = 150;
+      p.hp = 150;
+      p.damage = Math.round(p.damage * 2.1);
+      p.fireRate *= 0.48;
+      p.echoDamageMultiplier += 0.3;
       p.echoRadiusMultiplier += 0.22;
       p.speed *= 0.94;
     },
@@ -94,8 +111,13 @@ export const HERO_CLASSES: HeroClassDefinition[] = [
     id: 'pyro',
     name: 'Ember Pyromancer',
     title: 'Pháp Sư Tro Lửa',
-    role: 'DIỆN RỘNG',
-    tagline: 'Đạn lửa nổ lan sát thương và thiêu đốt kẻ địch liên tục.',
+    role: 'VÙNG CHÁY LAN',
+    attack: 'fireball',
+    attackName: 'Cầu Lửa Vũng Cháy',
+    attackDescription:
+      'Ném cầu lửa nổ lan để lại vũng cháy trên sàn 3.2s. Quái chết khi đang cháy sẽ phát nổ lan lửa sang con bên cạnh.',
+    echoNote: 'Lướt để lại vệt lửa dưới chân; bóng Echo ném thêm cầu lửa.',
+    tagline: 'Biến sân đá thành biển lửa — đặc biệt khắc chế bầy Swarm đông đúc.',
     lore: 'Triệu hồi ngọn lửa từ đáy Lò Rèn Cổ Đại, biến bầy quái thành tro tàn.',
     accent: '#e07a38',
     unlockCost: 0,
@@ -107,25 +129,30 @@ export const HERO_CLASSES: HeroClassDefinition[] = [
     },
     stats: [
       { label: 'Máu', value: '92', pct: 60 },
-      { label: 'Tốc bắn', value: '2.8/s', pct: 54 },
-      { label: 'Sát thương', value: '24', pct: 78 },
-      { label: 'Tốc chạy', value: '280', pct: 64 },
+      { label: 'Nhịp đánh', value: '1.9/s', pct: 46 },
+      { label: 'Sát thương', value: '25+Cháy', pct: 82 },
+      { label: 'Tầm đánh', value: 'Xa', pct: 76 },
     ],
     apply: (p: Player) => {
       p.maxHp = 92;
       p.hp = 92;
-      p.damage = Math.round(p.damage * 1.2);
-      p.fireRate *= 0.92;
-      p.splashRadius = 56;
-      p.burnOnHit = 2.4;
+      p.damage = Math.round(p.damage * 1.25);
+      p.fireRate *= 0.62;
+      p.splashRadius = 60;
+      p.burnOnHit = 2.8;
     },
   },
   {
     id: 'frost',
     name: 'Frost Alchemist',
     title: 'Giả Kim Băng Giá',
-    role: 'KHỐNG CHẾ',
-    tagline: 'Mỗi phát bắn làm chậm quái; chiêu cuối đóng băng cả sân đấu.',
+    role: 'ĐẶT BẪY ĐÓNG BĂNG',
+    attack: 'flask',
+    attackName: 'Bình Băng Bẫy',
+    attackDescription:
+      'Đặt tối đa 3 bình băng xuống sàn — quái lại gần sẽ vỡ nổ lạnh. Trúng 2 lần sẽ ĐÓNG BĂNG cứng, đánh vỡ văng mảnh băng.',
+    echoNote: 'Bóng Echo hóa trụ băng chặn đường và làm lạnh quái chạm vào.',
+    tagline: 'Dụ bầy quái vào bẫy băng rồi phá tan từng mảng bằng cú nổ giòn.',
     lore: 'Chiết xuất sương giá vĩnh cửu từ Hầm Mộ Băng để giam cầm mọi sinh vật.',
     accent: '#7cc4e8',
     unlockCost: 160,
@@ -137,25 +164,30 @@ export const HERO_CLASSES: HeroClassDefinition[] = [
     },
     stats: [
       { label: 'Máu', value: '105', pct: 72 },
-      { label: 'Tốc bắn', value: '3.2/s', pct: 68 },
-      { label: 'Sát thương', value: '21', pct: 65 },
-      { label: 'Tốc chạy', value: '290', pct: 72 },
+      { label: 'Nhịp đánh', value: '1.7/s', pct: 42 },
+      { label: 'Sát thương', value: '28+Vỡ', pct: 74 },
+      { label: 'Tầm đánh', value: 'Bẫy', pct: 62 },
     ],
     apply: (p: Player) => {
       p.maxHp = 105;
       p.hp = 105;
-      p.damage = Math.round(p.damage * 1.05);
-      p.fireRate *= 1.04;
-      p.slowOnHit = 1.9;
-      p.speed *= 1.02;
+      p.damage = Math.round(p.damage * 1.4);
+      p.fireRate *= 0.56;
+      p.slowOnHit = 2.1;
+      p.speed *= 1.03;
     },
   },
   {
     id: 'void',
     name: 'Void Stalker',
     title: 'Sát Thủ Hư Không',
-    role: 'BẠO KÍCH',
-    tagline: 'Tỉ lệ chí mạng cực cao, di chuyển nhanh và kéo quái vào tâm nổ.',
+    role: 'ẤN KÝ & ĐỔI CHỖ',
+    attack: 'dagger',
+    attackName: 'Phi Dao Ấn Ký',
+    attackDescription:
+      'Phi dao gắn Ấn Hư Không lên quái. Lướt xuyên qua quái có ấn sẽ KÍCH NỔ chắc chắn chí mạng và hồi ngay 0.25s Dash.',
+    echoNote: 'Bấm SPACE lần nữa khi Echo còn sống để đổi chỗ tức thì.',
+    tagline: 'Đánh dấu nhiều mục tiêu, lướt một đường nổ tung và ảo ảnh đổi vị trí.',
     lore: 'Ẩn mình giữa khe nứt thời gian, chỉ xuất hiện để tung đòn kết liễu.',
     accent: '#b494e8',
     unlockCost: 240,
@@ -167,15 +199,15 @@ export const HERO_CLASSES: HeroClassDefinition[] = [
     },
     stats: [
       { label: 'Máu', value: '82', pct: 52 },
-      { label: 'Tốc bắn', value: '3.6/s', pct: 78 },
-      { label: 'Sát thương', value: '24', pct: 84 },
-      { label: 'Tốc chạy', value: '318', pct: 94 },
+      { label: 'Nhịp đánh', value: '3.4/s', pct: 80 },
+      { label: 'Sát thương', value: '22+Ấn', pct: 86 },
+      { label: 'Tầm đánh', value: 'Vừa-Xa', pct: 72 },
     ],
     apply: (p: Player) => {
       p.maxHp = 82;
       p.hp = 82;
-      p.damage = Math.round(p.damage * 1.18);
-      p.fireRate *= 1.15;
+      p.damage = Math.round(p.damage * 1.1);
+      p.fireRate *= 1.1;
       p.speed *= 1.12;
       p.critChance = 0.28;
       p.critMultiplier = 2.15;
