@@ -1,6 +1,5 @@
-import { queueProfileSync } from './cloud';
 import { readProfile, writeProfile } from './database';
-import { createInitialMetaLevels } from './meta';
+import { createInitialMetaLevels, getTotalShardsSpent } from './meta';
 import type {
   DungeonMapId,
   HeroClassId,
@@ -21,6 +20,14 @@ const ALL_CLASSES: HeroClassId[] = [
   'void',
 ];
 const ALL_MAPS: DungeonMapId[] = ['ruins', 'crypt', 'forge'];
+
+type SavePersistedListener = (data: SaveData) => void;
+let savePersistedListener: SavePersistedListener | null = null;
+
+/** Inject an optional cloud sync listener without coupling local storage to Supabase (DIP). */
+export function setSavePersistedListener(listener: SavePersistedListener | null): void {
+  savePersistedListener = listener;
+}
 
 function sanitizeClass(val: unknown): HeroClassId {
   if (typeof val === 'string' && ALL_CLASSES.includes(val as HeroClassId)) {
@@ -60,7 +67,7 @@ function countOf(val: unknown): number {
 }
 
 /** Turns anything that was stored into a complete, valid save. */
-function parseSave(raw: unknown): SaveData {
+export function parseSave(raw: unknown): SaveData {
   const parsed = (raw && typeof raw === 'object' ? raw : {}) as Partial<SaveData>;
 
   const unlockedSet = new Set<HeroClassId>(STARTER_CLASSES);
@@ -76,7 +83,17 @@ function parseSave(raw: unknown): SaveData {
     }
   }
 
+  const unlockedClasses = [...unlockedSet];
+  const metaLevels = sanitizeMeta(parsed.metaLevels);
+  const rawShards = countOf(parsed.soulShards);
+  const spent = getTotalShardsSpent(unlockedClasses, metaLevels);
+  // Legacy saves didn't store lifetime earned shards — derive safely so nothing is lost
+  const totalShardsEarned = Math.max(
+    countOf(parsed.totalShardsEarned),
+    rawShards + spent
+  );
   const selectedClass = sanitizeClass(parsed.selectedClass);
+
   return {
     highScore: countOf(parsed.highScore),
     bestTime: numberIn(parsed.bestTime, 0, Number.MAX_SAFE_INTEGER, 0),
@@ -100,11 +117,13 @@ function parseSave(raw: unknown): SaveData {
     screenShake: parsed.screenShake !== false,
     showDamageNumbers: parsed.showDamageNumbers !== false,
     selectedClass: unlockedSet.has(selectedClass) ? selectedClass : 'ranger',
-    unlockedClasses: [...unlockedSet],
+    unlockedClasses,
     selectedMap: sanitizeMap(parsed.selectedMap),
     clearedMaps: [...clearedSet],
-    soulShards: countOf(parsed.soulShards),
-    metaLevels: sanitizeMeta(parsed.metaLevels),
+    soulShards: Math.max(0, totalShardsEarned - spent),
+    totalShardsEarned,
+    updatedAt: countOf(parsed.updatedAt),
+    metaLevels,
   };
 }
 
@@ -130,6 +149,7 @@ export async function loadSave(): Promise<SaveData> {
 }
 
 export function persistSave(data: SaveData): void {
+  data.updatedAt = Date.now();
   writeProfile(data).catch(() => {
     try {
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
@@ -137,5 +157,5 @@ export function persistSave(data: SaveData): void {
       // Ignore storage quota or private-mode errors
     }
   });
-  queueProfileSync(data);
+  savePersistedListener?.(data);
 }

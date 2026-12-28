@@ -1,65 +1,56 @@
 # ECHO DRIFT — Ashen Ruins
 
-Game hành động sinh tồn **2D Top-Down Action Roguelite (Survivors-like)** xây dựng bằng **TypeScript + Vite + React + HTML5 Canvas 2D + Web Audio API**, kèm backend **Supabase (PostgreSQL)** tùy chọn để đồng bộ đám mây và bảng xếp hạng toàn cầu.
+Game hành động sinh tồn **2D Top-Down Action Roguelite (Survivors-like)** xây dựng bằng **TypeScript + Vite + React 19 + HTML5 Canvas 2D + Web Audio API**, kèm backend **Supabase (PostgreSQL)** tùy chọn để đồng bộ đám mây và bảng xếp hạng toàn cầu.
 
-Chọn một trong 6 nhân vật rồi bước xuống hầm ngục — lướt để để lại **Bóng Echo**, nhại lại loạt đạn và phát nổ dư chấn thời gian quét sạch bầy quái.
+Chọn một trong **6 nhân vật** (mỗi người một cơ chế đánh thường, nhịp Echo và bộ thẻ nâng cấp riêng) rồi bước xuống 3 tầng hầm ngục — lướt để để lại **Bóng Echo**, kích hoạt **Echo Chain Reaction**, đập **thùng gỗ** nhặt XP/Máu/Giáp và hạ gục Boss.
 
 ## Cách chơi
 - `WASD` hoặc phím mũi tên: Di chuyển 8 hướng (tận dụng cột đá để chắn đạn địch)
-- `Space` / `Shift`: **Echo Dash** (lướt nhanh miễn sát thương và để lại một **Bóng Echo** — nhại lại loạt đạn giữa chừng và phát nổ sóng xung kích xóa đạn địch sau `1.2s`)
-- `E` / `Q`: Kích hoạt **Chrono Overdrive** khi đầy năng lượng (tăng tốc bắn, tốc chạy, sát thương & hồi đầy lượt Dash trong `6s`)
+- `Space` / `Shift`: **Echo Dash** (lướt nhanh miễn sát thương và để lại **Bóng Echo**; với *Void Stalker*, bấm `Space` lần nữa khi bóng còn sống để đổi chỗ!)
+- `F`: Kỹ năng riêng của từng nhân vật
+- `E` / `Q`: Kích hoạt **Chrono Overdrive** khi đầy năng lượng (`6s`)
 - `1` / `2` / `3` hoặc click chuột: Chọn thẻ nâng cấp khi lên cấp (`R` để đổi bộ thẻ)
-- `F`: Kỹ năng riêng của nhân vật
 - `P` / `Esc` hoặc nút bánh răng: Tạm dừng & cài đặt
 - `Enter`: Bắt đầu / Chơi lại nhanh
 
 ## Tính năng nổi bật
-- **6 nhân vật, mỗi người một hình riêng:** *Chrono Ranger*, *Ashen Duelist*, *Gilded Warden*, *Ember Pyromancer*, *Frost Alchemist*, *Void Stalker*
-- **3 hầm ngục:** *Tàn Tích Tro Tàn*, *Hầm Mộ Băng Giá*, *Lò Rèn Cổ Đại*
-- **Cài đặt:** âm lượng chung / hiệu ứng / nhạc nền, độ sáng, chất lượng hình, giới hạn FPS, cách ngắm
-- **Thành tích & Bảng xếp hạng:** kỷ lục, thống kê theo nhân vật, lịch sử trận (lưu local trong IndexedDB) và tab **Xếp hạng** toàn cầu qua Supabase
-- **Tài khoản & Cloud Save (tùy chọn):** đăng ký / đăng nhập bằng Email ngay trong **Cài đặt** để đồng bộ tiến trình, Đền Cổ và lịch sử trận giữa nhiều thiết bị (chơi offline không cần đăng nhập vẫn bình thường)
-- **Đền Cổ Linh Hồn (Meta-progression):** Dùng **Mảnh Linh Hồn (`◈`)** kiếm sau mỗi ván để nâng cấp vĩnh viễn 6 chỉ số
-- **Combo & Vật phẩm rơi:** Chuỗi hạ gục nhân điểm lên tới `×2.5`, rơi bình máu (`✚`), nam châm hút XP (`◎`) và mảnh hồn (`◈`)
-- **La bàn Boss & Nhạc nền BGM:** Chỉ hướng Boss khi ngoài màn hình, nhạc nền dark-fantasy tổng hợp bằng Web Audio API
+- **6 nhân vật, 6 cơ chế đánh thường khác hẳn:**
+  - *Chrono Ranger* (Cung giương lực) · *Ashen Duelist* (Song đao 3 nhịp + xoay 360°) · *Gilded Warden* (Chùy + khiên phản đạn)
+  - *Ember Pyromancer* (Cầu lửa vũng cháy lan) · *Frost Alchemist* (Bình băng bẫy đóng băng) · *Void Stalker* (Phi dao ấn ký + đổi chỗ Echo)
+- **Bộ thẻ theo đúng nhân vật & hệ:** 9 thẻ chung + 2 Tiến Hóa chung + **24 thẻ riêng** (3 thẻ + 1 Tiến Hóa mỗi lớp) + **12 thẻ theo hệ** (*Cận chiến*, *Cơ động*, *Nguyên tố*, *Tầm xa*)
+- **Giáp cơ bản & Thùng gỗ phá được:** Mức giáp chuẩn `50` phân hóa theo lớp (`0–85`); đập thùng gỗ rơi ngẫu nhiên **XP**, **Bình Máu**, hoặc **Hộp Giáp** (`⛨`)
+- **3 hầm ngục & Đền Cổ Linh Hồn:** *Tàn Tích Tro Tàn*, *Hầm Mộ Băng Giá*, *Lò Rèn Cổ Đại*
+- **Tối ưu web:** Sprite nén **WebP**, font self-host (không phụ thuộc CDN ngoài), progressive image loading, code-splitting `manualChunks` + `React.lazy`, lazy-load Supabase, `base: './'` sẵn sàng deploy Vercel / itch.io
+- **Thành tích & Bảng xếp hạng:** Lịch sử local (IndexedDB) + **Cloud Save & Leaderboard toàn cầu** (Supabase)
 
-## Mục tiêu
-- Sống sót và vượt qua 6 đợt quái (Chaser, Swarm, Bruiser, Shooter).
-- Đánh bại **Mini-Boss *WARDEN ALPHA*** ở mốc `03:00` và **Final Boss *CHRONO SOVEREIGN*** ở mốc `05:00` để chiến thắng (hoặc tiếp tục chế độ **Endless**).
-
-## Chạy dự án ở local
+## Lệnh phát triển
 ```bash
 npm install
-npm run dev
-```
-
-## Cấu hình Supabase (tùy chọn)
-Nếu không có file `.env.local`, game vẫn chạy đầy đủ ở chế độ local (`IndexedDB`). Để bật tài khoản, Cloud Save và Bảng xếp hạng toàn cầu:
-1. Sao chép `.env.example` thành `.env.local`
-2. Điền `VITE_SUPABASE_URL` và `VITE_SUPABASE_PUBLISHABLE_KEY` từ dự án Supabase (chỉ dùng Publishable Key phía client, **không** đưa `service_role` key vào frontend)
-3. Áp dụng schema trong `supabase/migrations/20261225_init_echo_drift_schema.sql` lên database Postgres
-
-## Build production
-```bash
-npm run build
+npm run dev          # http://localhost:5173
+npm run typecheck    # tsc --noEmit
+npm test             # vitest run
+npm run build        # tsc --noEmit && vite build
 npm run preview
 ```
 
+## Tái tạo asset WebP
+```bash
+python scripts/optimize_assets.py
+```
+
 ## Cấu trúc mã nguồn
-- `src/game/` — Toàn bộ logic engine thuần TypeScript (tách biệt khỏi React):
-  - `engine.ts`: Game loop, state machine, spawning, wave director, combat, Echo Dash
-  - `renderer.ts`: Canvas 2D renderer (Y-sort 2.5D, sprites, contact shadows, particles, shockwaves)
-  - `assets.ts`: Nạp ảnh và vẽ sẵn mọi hình cần dùng (nhân vật, quái, đạn, quầng sáng) để lúc chơi chỉ việc dán
-  - `meta.ts`: 6 nhân vật và các nâng cấp ở Đền Cổ
-  - `upgrades.ts`: 15 thẻ nâng cấp, gồm 3 thẻ Tiến Hóa
-  - `audio.ts`: Hiệu ứng âm thanh tổng hợp bằng Web Audio API
-  - `input.ts`: Xử lý bàn phím / chuột
-  - `storage.ts`: Đọc, kiểm tra và lưu tiến trình, cài đặt
-  - `database.ts`: Database IndexedDB (tiến trình + lịch sử trận local-first)
-  - `supabase.ts`: Khởi tạo Supabase client an toàn từ biến môi trường `VITE_SUPABASE_*`
-  - `cloud.ts`: Đăng nhập/đăng ký, gộp dữ liệu local ↔ cloud, đồng bộ lịch sử trận & truy vấn bảng xếp hạng
-- `supabase/migrations/` — Schema PostgreSQL (`profiles`, `runs`, view `leaderboard`, RLS, trigger & index).
-- `src/components/` — Giao diện React mỏng (màn chính, chọn nhân vật, chọn hầm ngục, Đền cổ, Cài đặt, Thành tích, HUD, thẻ nâng cấp, tạm dừng, kết thúc).
-- `public/assets/` — Bộ sprite 2D nhân vật (`heroes/`), quái, boss, cột đá và texture nền gạch đá liền mạch.
-- `art/heroes/` — Bản vẽ gốc SVG của 6 nhân vật.
-- `PLAN.md` — Kế hoạch, trạng thái hiện tại, quy tắc giữ game nhẹ và việc làm tiếp theo.
+- `src/game/` — Engine và hệ thống game thuần TypeScript:
+  - `engine.ts`: Vòng lặp, state machine, điều phối hệ thống
+  - `combatStrategies.ts`: Strategy Pattern (`COMBAT_STRATEGIES`) cho 6 vũ khí & kỹ năng `[F]`
+  - `crateSystem.ts` / `hazardSystem.ts`: Hệ thống thùng gỗ & vùng cháy / bẫy băng
+  - `playerFactory.ts`: Tạo nhân vật, va chạm cột, giới hạn sân, tính chí mạng
+  - `assets.ts` / `renderer.ts`: Progressive loader, bake sprite offscreen, Canvas 2D renderer
+  - `meta.ts` / `upgrades.ts` / `constants.ts`: Dữ liệu nhân vật, thẻ nâng cấp, bản đồ & quái
+  - `database.ts` / `storage.ts` / `cloud.ts` / `supabase.ts`: Lưu trữ IndexedDB độc lập + adapter Supabase (lazy-loaded)
+- `src/components/` — Giao diện React mỏng (màn chính, màn phụ lazy-load, `SettingsPanel`, `CloudAccountSection`, HUD, modal)
+- `tests/` — Unit test Vitest cho logic nâng cấp, save/cloud merge, toán học người chơi
+- `public/assets/` — Sprite WebP đã nén + `ground_tile.jpg`
+- `art/heroes/` — Bản vẽ gốc SVG của 6 nhân vật
+- `supabase/migrations/` — Schema PostgreSQL (`profiles`, `runs`, view `leaderboard`, RLS, trigger & index)
+- `.github/workflows/ci.yml` — CI tự chạy `typecheck`, `test`, `build`
+- `PLAN.md` — Lộ trình, quy tắc giữ game nhẹ (60 FPS) và nhật ký phiên bản

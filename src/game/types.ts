@@ -105,11 +105,6 @@ export type UpgradeId =
   | 'magnet'
   | 'critChance'
   | 'skillHaste'
-  // Legacy IDs kept for historical run records
-  | 'multiShot'
-  | 'pierce'
-  | 'splashFire'
-  | 'evoSoulPiercer'
   // Universal evolutions
   | 'evoChronoNova'
   | 'evoTempestStride'
@@ -157,12 +152,13 @@ export type UpgradeId =
   | 'casterSurge'
   | 'rangedFocus';
 
-export type UpgradeRarity = 'common' | 'rare' | 'epic' | 'evolution';
+export type LegacyUpgradeId =
+  | 'multiShot'
+  | 'pierce'
+  | 'splashFire'
+  | 'evoSoulPiercer';
 
-export interface Vec2 {
-  x: number;
-  y: number;
-}
+export type UpgradeRarity = 'common' | 'rare' | 'epic' | 'evolution';
 
 export interface CourtyardPillar {
   x: number;
@@ -510,6 +506,8 @@ export interface UpgradeDefinition {
   icon: string;
   /** If set, this card only appears in the upgrade pool for these hero classes. */
   classes?: HeroClassId[];
+  /** Explicit display tag shown beside rarity (e.g. 'Cận chiến', 'Nguyên tố'). */
+  tag?: string;
   requires?: Partial<Record<UpgradeId, number>>;
   apply: (player: Player) => void;
 }
@@ -537,6 +535,10 @@ export interface SaveData extends GameSettings {
   selectedMap: DungeonMapId;
   clearedMaps: DungeonMapId[];
   soulShards: number;
+  /** Monotonic lifetime shards earned so multi-device cloud merges never duplicate currency. */
+  totalShardsEarned: number;
+  /** Epoch ms of the last local save mutation for conflict resolution. */
+  updatedAt: number;
   metaLevels: Record<MetaUpgradeId, number>;
 }
 

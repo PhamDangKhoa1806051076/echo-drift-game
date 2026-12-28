@@ -63,43 +63,72 @@ export interface GameImages {
   ground: HTMLImageElement;
 }
 
+export function assetUrl(relativePath: string): string {
+  return `./assets/${relativePath}`;
+}
+
 export function heroArtUrl(id: HeroClassId): string {
-  return `/assets/heroes/${id}.webp`;
+  return assetUrl(`heroes/${id}.webp`);
 }
 
-function loadImage(url: string): Promise<HTMLImageElement> {
-  return new Promise((resolve) => {
-    const img = new Image();
-    img.onload = () => resolve(img);
-    // A missing picture must not stop the game from starting
-    img.onerror = () => resolve(img);
-    img.src = url;
-  });
-}
-
-async function loadAll<K extends string>(
-  keys: K[],
-  url: (key: K) => string
-): Promise<Record<K, HTMLImageElement>> {
-  const images = await Promise.all(keys.map((k) => loadImage(url(k))));
-  return Object.fromEntries(keys.map((k, i) => [k, images[i]])) as Record<
-    K,
-    HTMLImageElement
-  >;
+export function enemyArtUrl(kind: EnemyKind): string {
+  return assetUrl(`enemy_${kind}.webp`);
 }
 
 let imagesPromise: Promise<GameImages> | null = null;
 
-export function loadGameImages(): Promise<GameImages> {
-  imagesPromise ??= (async () => {
-    const [enemies, heroes, pillar, ground] = await Promise.all([
-      loadAll(ENEMY_KINDS, (k) => `/assets/enemy_${k}.png`),
-      loadAll(HERO_IDS, heroArtUrl),
-      loadImage('/assets/prop_pillar.png'),
-      loadImage('/assets/ground_tile.jpg'),
+/**
+ * Progressive asset loader: resolves as soon as the core assets needed for
+ * the live Title Screen and first wave are ready (~120 KB), then finishes the
+ * rest in the background and calls `onSpriteLoaded` so the renderer re-bakes.
+ */
+export function loadGameImages(
+  priorityHero: HeroClassId = 'ranger',
+  onSpriteLoaded?: () => void
+): Promise<GameImages> {
+  if (imagesPromise) return imagesPromise;
+
+  const enemies = Object.fromEntries(
+    ENEMY_KINDS.map((k) => [k, new Image()])
+  ) as Record<EnemyKind, HTMLImageElement>;
+  const heroes = Object.fromEntries(
+    HERO_IDS.map((id) => [id, new Image()])
+  ) as Record<HeroClassId, HTMLImageElement>;
+  const pillar = new Image();
+  const ground = new Image();
+  const bundle: GameImages = { enemies, heroes, pillar, ground };
+
+  const startLoad = (img: HTMLImageElement, url: string): Promise<HTMLImageElement> =>
+    new Promise((resolve) => {
+      img.onload = () => resolve(img);
+      img.onerror = () => resolve(img);
+      img.src = url;
+    });
+
+  imagesPromise = (async () => {
+    // Critical path: ground + pillar + selected hero + first enemy
+    await Promise.all([
+      startLoad(ground, assetUrl('ground_tile.jpg')),
+      startLoad(pillar, assetUrl('prop_pillar.webp')),
+      startLoad(heroes[priorityHero], heroArtUrl(priorityHero)),
+      startLoad(enemies.chaser, enemyArtUrl('chaser')),
     ]);
-    return { enemies, heroes, pillar, ground };
+
+    // Deferred background loads so the Title Screen paints immediately
+    const rest: Promise<HTMLImageElement>[] = [];
+    for (const kind of ENEMY_KINDS) {
+      if (kind !== 'chaser') rest.push(startLoad(enemies[kind], enemyArtUrl(kind)));
+    }
+    for (const id of HERO_IDS) {
+      if (id !== priorityHero) rest.push(startLoad(heroes[id], heroArtUrl(id)));
+    }
+    void Promise.all(rest).then(() => {
+      onSpriteLoaded?.();
+    });
+
+    return bundle;
   })();
+
   return imagesPromise;
 }
 

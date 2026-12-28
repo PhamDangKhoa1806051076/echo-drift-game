@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react';
 import { DUNGEON_MAPS, DUNGEON_MAP_BY_ID } from '../game/constants';
-import { fetchLeaderboard, getActiveCloudUser } from '../game/cloud';
 import type { LeaderboardEntry } from '../game/cloud';
 import { listRuns } from '../game/database';
 import type { RunRecord } from '../game/database';
@@ -47,7 +46,7 @@ export function RecordsScreen({ snapshot, onBack }: RecordsScreenProps) {
   const [board, setBoard] = useState<LeaderboardEntry[]>([]);
   const [boardStatus, setBoardStatus] = useState('');
   const [loadingBoard, setLoadingBoard] = useState(false);
-  const currentUserId = getActiveCloudUser()?.id ?? null;
+  const [currentUserId, setCurrentUserId] = useState<string | null>(null);
 
   useEffect(() => {
     listRuns().then(
@@ -64,21 +63,26 @@ export function RecordsScreen({ snapshot, onBack }: RecordsScreenProps) {
     let cancelled = false;
     setLoadingBoard(true);
     setBoardStatus('');
-    void fetchLeaderboard({ mapId: mapFilter, heroId: heroFilter, limit: 30 }).then(
-      ({ entries, error }) => {
-        if (cancelled) return;
-        setLoadingBoard(false);
-        if (error) {
-          setBoard([]);
-          setBoardStatus(`Không tải được bảng xếp hạng: ${error}`);
-          return;
-        }
-        setBoard(entries);
-        if (entries.length === 0) {
-          setBoardStatus('Chưa có kỷ lục online nào cho bộ lọc này. Hãy là người đầu tiên!');
-        }
+    void import('../game/cloud').then(async (cloud) => {
+      if (cancelled) return;
+      setCurrentUserId(cloud.getActiveCloudUser()?.id ?? null);
+      const { entries, error } = await cloud.fetchLeaderboard({
+        mapId: mapFilter,
+        heroId: heroFilter,
+        limit: 30,
+      });
+      if (cancelled) return;
+      setLoadingBoard(false);
+      if (error) {
+        setBoard([]);
+        setBoardStatus(`Không tải được bảng xếp hạng: ${error}`);
+        return;
       }
-    );
+      setBoard(entries);
+      if (entries.length === 0) {
+        setBoardStatus('Chưa có kỷ lục online nào cho bộ lọc này. Hãy là người đầu tiên!');
+      }
+    });
     return () => {
       cancelled = true;
     };

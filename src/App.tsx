@@ -1,32 +1,14 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import { EndScreen } from './components/EndScreen';
-import { HeroSelectScreen } from './components/HeroSelectScreen';
 import { Hud } from './components/Hud';
-import { MapSelectScreen } from './components/MapSelectScreen';
 import { PauseModal } from './components/PauseModal';
-import { RecordsScreen } from './components/RecordsScreen';
-import { SettingsScreen } from './components/SettingsScreen';
-import { ShrineScreen } from './components/ShrineScreen';
 import { StartScreen } from './components/StartScreen';
 import { UpgradeModal } from './components/UpgradeModal';
 import { loadGameImages } from './game/assets';
-import {
-  fetchCloudProfile,
-  mergeSaveWithCloud,
-  onCloudAuthChange,
-  pushProfileNow,
-  renameCloudPlayer,
-  restoreCloudUser,
-  setActiveCloudIdentity,
-  signInCloud,
-  signOutCloud,
-  signUpCloud,
-  syncLocalRunsToCloud,
-} from './game/cloud';
 import type { CloudAuthState } from './game/cloud';
-import { listRuns } from './game/database';
+import { listRuns, setRunSavedListener } from './game/database';
 import { GameEngine } from './game/engine';
-import { loadSave, persistSave } from './game/storage';
+import { loadSave, persistSave, setSavePersistedListener } from './game/storage';
 import { isCloudConfigured } from './game/supabase';
 import type {
   DungeonMapId,
@@ -36,6 +18,40 @@ import type {
   MetaUpgradeId,
   UpgradeId,
 } from './game/types';
+
+// Lazy-load secondary screens so the initial boot bundle stays lean
+const HeroSelectScreen = lazy(() =>
+  import('./components/HeroSelectScreen').then((m) => ({
+    default: m.HeroSelectScreen,
+  }))
+);
+const MapSelectScreen = lazy(() =>
+  import('./components/MapSelectScreen').then((m) => ({
+    default: m.MapSelectScreen,
+  }))
+);
+const ShrineScreen = lazy(() =>
+  import('./components/ShrineScreen').then((m) => ({
+    default: m.ShrineScreen,
+  }))
+);
+const RecordsScreen = lazy(() =>
+  import('./components/RecordsScreen').then((m) => ({
+    default: m.RecordsScreen,
+  }))
+);
+const SettingsScreen = lazy(() =>
+  import('./components/SettingsScreen').then((m) => ({
+    default: m.SettingsScreen,
+  }))
+);
+
+type CloudModule = typeof import('./game/cloud');
+let cloudPromise: Promise<CloudModule> | null = null;
+function loadCloud(): Promise<CloudModule> {
+  cloudPromise ??= import('./game/cloud');
+  return cloudPromise;
+}
 
 export function App() {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -51,44 +67,48 @@ export function App() {
     lastError: null,
   });
 
-  const syncWithCloud = useCallback(async (user: import('@supabase/supabase-js').User) => {
-    const engine = engineRef.current;
-    if (!engine) return;
-    setCloudState((prev) => ({ ...prev, user, syncing: true, lastError: null }));
-    try {
-      const remote = await fetchCloudProfile(user.id);
-      const fallbackName =
-        (typeof user.user_metadata?.display_name === 'string' &&
-          user.user_metadata.display_name) ||
-        user.email?.split('@')[0] ||
-        'Lữ Khách';
-      const displayName = remote?.display_name || fallbackName;
-      setActiveCloudIdentity(user, displayName);
+  const syncWithCloud = useCallback(
+    async (user: import('@supabase/supabase-js').User) => {
+      const engine = engineRef.current;
+      if (!engine) return;
+      const cloud = await loadCloud();
+      setCloudState((prev) => ({ ...prev, user, syncing: true, lastError: null }));
+      try {
+        const remote = await cloud.fetchCloudProfile(user.id);
+        const fallbackName =
+          (typeof user.user_metadata?.display_name === 'string' &&
+            user.user_metadata.display_name) ||
+          user.email?.split('@')[0] ||
+          'Lữ Khách';
+        const displayName = remote?.display_name || fallbackName;
+        cloud.setActiveCloudIdentity(user, displayName);
 
-      const local = engine.getSave();
-      const merged = remote ? mergeSaveWithCloud(local, remote) : local;
-      engine.applyCloudSave(merged);
-      persistSave(merged);
-      const pushRes = await pushProfileNow(merged, displayName);
-      const runs = await listRuns().catch(() => []);
-      await syncLocalRunsToCloud(runs);
+        const local = engine.getSave();
+        const merged = remote ? cloud.mergeSaveWithCloud(local, remote) : local;
+        engine.applyCloudSave(merged);
+        persistSave(merged);
+        const pushRes = await cloud.pushProfileNow(merged, displayName);
+        const runs = await listRuns().catch(() => []);
+        await cloud.syncLocalRunsToCloud(runs);
 
-      setCloudState({
-        configured: isCloudConfigured,
-        user,
-        displayName,
-        syncing: false,
-        lastSyncedAt: pushRes.ok ? Date.now() : null,
-        lastError: pushRes.error,
-      });
-    } catch (err) {
-      setCloudState((prev) => ({
-        ...prev,
-        syncing: false,
-        lastError: err instanceof Error ? err.message : 'Lỗi đồng bộ cloud.',
-      }));
-    }
-  }, []);
+        setCloudState({
+          configured: isCloudConfigured,
+          user,
+          displayName,
+          syncing: false,
+          lastSyncedAt: pushRes.ok ? Date.now() : null,
+          lastError: pushRes.error,
+        });
+      } catch (err) {
+        setCloudState((prev) => ({
+          ...prev,
+          syncing: false,
+          lastError: err instanceof Error ? err.message : 'Lỗi đồng bộ cloud.',
+        }));
+      }
+    },
+    []
+  );
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -96,36 +116,54 @@ export function App() {
     if (!canvas || !container) return;
 
     let cancelled = false;
-    void Promise.all([loadGameImages(), loadSave()]).then(([images, save]) => {
+    let unsubAuth: (() => void) | null = null;
+
+    // Load save first so progressive asset loader prioritizes the chosen hero sprite
+    void loadSave().then(async (save) => {
       if (cancelled) return;
+      const images = await loadGameImages(save.selectedClass, () => {
+        if (!cancelled) engineRef.current?.refreshSprites();
+      });
+      if (cancelled) return;
+
       engineRef.current = new GameEngine(canvas, container, images, save, {
         onSnapshot: setSnapshot,
       });
+
+      // Defer Supabase download until after the first frame paints
       if (isCloudConfigured) {
-        void restoreCloudUser().then((user) => {
-          if (!cancelled && user) {
-            void syncWithCloud(user);
+        const cloud = await loadCloud();
+        if (cancelled) return;
+        setSavePersistedListener((data) => cloud.queueProfileSync(data));
+        setRunSavedListener((run) => {
+          void cloud.pushRunToCloud(run).catch(() => {
+            // Offline or signed out — run remains safely in IndexedDB
+          });
+        });
+        unsubAuth = cloud.onCloudAuthChange((user) => {
+          if (!user) {
+            cloud.setActiveCloudIdentity(null);
+            setCloudState((prev) => ({
+              ...prev,
+              user: null,
+              displayName: 'Lữ Khách',
+              syncing: false,
+              lastError: null,
+            }));
           }
         });
-      }
-    });
-
-    const unsub = onCloudAuthChange((user) => {
-      if (!user) {
-        setActiveCloudIdentity(null);
-        setCloudState((prev) => ({
-          ...prev,
-          user: null,
-          displayName: 'Lữ Khách',
-          syncing: false,
-          lastError: null,
-        }));
+        const user = await cloud.restoreCloudUser();
+        if (!cancelled && user) {
+          void syncWithCloud(user);
+        }
       }
     });
 
     return () => {
       cancelled = true;
-      unsub();
+      unsubAuth?.();
+      setSavePersistedListener(null);
+      setRunSavedListener(null);
       engineRef.current?.destroy();
       engineRef.current = null;
     };
@@ -163,7 +201,8 @@ export function App() {
     engineRef.current?.activateOverdrive();
 
   const handleCloudSignIn = async (email: string, password: string) => {
-    const { user, error } = await signInCloud(email, password);
+    const cloud = await loadCloud();
+    const { user, error } = await cloud.signInCloud(email, password);
     if (error) return error;
     if (user) await syncWithCloud(user);
     return null;
@@ -174,7 +213,8 @@ export function App() {
     password: string,
     displayName: string
   ) => {
-    const { user, needsEmailConfirm, error } = await signUpCloud(
+    const cloud = await loadCloud();
+    const { user, needsEmailConfirm, error } = await cloud.signUpCloud(
       email,
       password,
       displayName
@@ -191,13 +231,15 @@ export function App() {
   };
 
   const handleCloudSignOut = async () => {
-    await signOutCloud();
+    const cloud = await loadCloud();
+    await cloud.signOutCloud();
   };
 
   const handleCloudRename = async (name: string) => {
     const engine = engineRef.current;
     if (!engine) return 'Game chưa sẵn sàng.';
-    const res = await renameCloudPlayer(name, engine.getSave());
+    const cloud = await loadCloud();
+    const res = await cloud.renameCloudPlayer(name, engine.getSave());
     if (res.ok) {
       setCloudState((prev) => ({ ...prev, displayName: res.displayName }));
       return null;
@@ -237,54 +279,56 @@ export function App() {
         />
       )}
 
-      {snapshot?.phase === 'heroes' && (
-        <HeroSelectScreen
-          snapshot={snapshot}
-          onSelectHero={handleSelectClass}
-          onUnlockHero={handleUnlockClass}
-          onBack={handleMenu}
-          onContinueToMaps={handleOpenMaps}
-        />
-      )}
+      <Suspense fallback={null}>
+        {snapshot?.phase === 'heroes' && (
+          <HeroSelectScreen
+            snapshot={snapshot}
+            onSelectHero={handleSelectClass}
+            onUnlockHero={handleUnlockClass}
+            onBack={handleMenu}
+            onContinueToMaps={handleOpenMaps}
+          />
+        )}
 
-      {snapshot?.phase === 'maps' && (
-        <MapSelectScreen
-          snapshot={snapshot}
-          onSelectMap={handleSelectMap}
-          onStart={handleStart}
-          onBack={handleOpenHeroes}
-        />
-      )}
+        {snapshot?.phase === 'maps' && (
+          <MapSelectScreen
+            snapshot={snapshot}
+            onSelectMap={handleSelectMap}
+            onStart={handleStart}
+            onBack={handleOpenHeroes}
+          />
+        )}
 
-      {snapshot?.phase === 'shrine' && (
-        <ShrineScreen
-          snapshot={snapshot}
-          onBuyMeta={handleBuyMeta}
-          onResetMeta={handleResetMeta}
-          onStart={handleStart}
-          onBack={handleMenu}
-        />
-      )}
+        {snapshot?.phase === 'shrine' && (
+          <ShrineScreen
+            snapshot={snapshot}
+            onBuyMeta={handleBuyMeta}
+            onResetMeta={handleResetMeta}
+            onStart={handleStart}
+            onBack={handleMenu}
+          />
+        )}
 
-      {snapshot?.phase === 'records' && (
-        <RecordsScreen snapshot={snapshot} onBack={handleMenu} />
-      )}
+        {snapshot?.phase === 'records' && (
+          <RecordsScreen snapshot={snapshot} onBack={handleMenu} />
+        )}
 
-      {snapshot?.phase === 'settings' && (
-        <SettingsScreen
-          snapshot={snapshot}
-          onChange={handleChangeSettings}
-          onBack={handleMenu}
-          cloud={{
-            state: cloudState,
-            onSignIn: handleCloudSignIn,
-            onSignUp: handleCloudSignUp,
-            onSignOut: handleCloudSignOut,
-            onRename: handleCloudRename,
-            onSyncNow: handleCloudSyncNow,
-          }}
-        />
-      )}
+        {snapshot?.phase === 'settings' && (
+          <SettingsScreen
+            snapshot={snapshot}
+            onChange={handleChangeSettings}
+            onBack={handleMenu}
+            cloud={{
+              state: cloudState,
+              onSignIn: handleCloudSignIn,
+              onSignUp: handleCloudSignUp,
+              onSignOut: handleCloudSignOut,
+              onRename: handleCloudRename,
+              onSyncNow: handleCloudSyncNow,
+            }}
+          />
+        )}
+      </Suspense>
 
       {snapshot &&
         (snapshot.phase === 'playing' ||

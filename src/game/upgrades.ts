@@ -1,6 +1,7 @@
 import { HERO_CLASS_MAP } from './meta';
 import type {
   HeroClassId,
+  LegacyUpgradeId,
   UpgradeChoice,
   UpgradeDefinition,
   UpgradeId,
@@ -568,6 +569,7 @@ export const UPGRADES: UpgradeDefinition[] = [
     accent: '#9bb5d6',
     icon: '⛨',
     classes: ['duelist', 'warden'],
+    tag: 'Cận chiến',
     apply: (p) => {
       p.armor = Math.min(0.55, p.armor + 0.12);
       p.maxHp += 10;
@@ -584,6 +586,7 @@ export const UPGRADES: UpgradeDefinition[] = [
     accent: '#d98a66',
     icon: '✸',
     classes: ['duelist', 'warden'],
+    tag: 'Cận chiến',
     apply: (p) => {
       p.thorns += 22;
     },
@@ -598,6 +601,7 @@ export const UPGRADES: UpgradeDefinition[] = [
     accent: '#7cd4c5',
     icon: '⇶',
     classes: ['duelist', 'warden'],
+    tag: 'Cận chiến',
     apply: (p) => {
       p.dashDistanceMult += 0.22;
       p.dashMaxCooldown = Math.max(0.7, p.dashMaxCooldown * 0.9);
@@ -613,6 +617,7 @@ export const UPGRADES: UpgradeDefinition[] = [
     accent: '#e06868',
     icon: '♥',
     classes: ['duelist', 'warden'],
+    tag: 'Cận chiến',
     apply: (p) => {
       p.lifesteal += 2;
     },
@@ -627,6 +632,7 @@ export const UPGRADES: UpgradeDefinition[] = [
     accent: '#f0b868',
     icon: '☤',
     classes: ['duelist', 'warden'],
+    tag: 'Cận chiến',
     apply: (p) => {
       p.executeThreshold = Math.min(0.5, p.executeThreshold === 0 ? 0.28 : p.executeThreshold + 0.11);
     },
@@ -641,6 +647,7 @@ export const UPGRADES: UpgradeDefinition[] = [
     accent: '#8ec5e8',
     icon: '◈',
     classes: ['duelist', 'warden'],
+    tag: 'Cận chiến',
     apply: (p) => {
       p.maxShieldHp += 25;
       p.shieldHp = Math.min(p.maxShieldHp, p.shieldHp + 25);
@@ -658,6 +665,7 @@ export const UPGRADES: UpgradeDefinition[] = [
     accent: '#8ee0d1',
     icon: '»',
     classes: ['duelist', 'void', 'ranger'],
+    tag: 'Cơ động',
     apply: (p) => {
       p.dashDistanceMult += 0.18;
       p.dashInvulnBonus += 0.08;
@@ -673,6 +681,7 @@ export const UPGRADES: UpgradeDefinition[] = [
     accent: '#f5d47a',
     icon: '✦',
     classes: ['duelist', 'void', 'ranger'],
+    tag: 'Cơ động',
     apply: (p) => {
       p.ambushCritBonus += 0.35;
     },
@@ -689,6 +698,7 @@ export const UPGRADES: UpgradeDefinition[] = [
     accent: '#9cc8e8',
     icon: '⛨',
     classes: ['pyro', 'frost'],
+    tag: 'Nguyên tố',
     apply: (p) => {
       p.maxShieldHp += 18;
       p.shieldHp = Math.min(p.maxShieldHp, p.shieldHp + 18);
@@ -705,6 +715,7 @@ export const UPGRADES: UpgradeDefinition[] = [
     accent: '#e8a868',
     icon: '✺',
     classes: ['pyro', 'frost'],
+    tag: 'Nguyên tố',
     apply: (p) => {
       p.casterEchoZone += 1;
     },
@@ -719,6 +730,7 @@ export const UPGRADES: UpgradeDefinition[] = [
     accent: '#c4b5fd',
     icon: '✧',
     classes: ['pyro', 'frost'],
+    tag: 'Nguyên tố',
     apply: (p) => {
       p.elementalDmgMult += 0.25;
       p.skillMaxCooldown = Math.max(2.4, p.skillMaxCooldown * 0.88);
@@ -736,71 +748,22 @@ export const UPGRADES: UpgradeDefinition[] = [
     accent: '#f0c97a',
     icon: '◎',
     classes: ['ranger', 'void'],
+    tag: 'Tầm xa',
     apply: (p) => {
       p.projectileSpeed *= 1.18;
       p.critChance = Math.min(0.9, p.critChance + 0.1);
     },
   },
 
-  // ── Legacy IDs kept inactive (`classes: []`) for old run history logs ─────
-  {
-    id: 'multiShot',
-    title: 'Tam Phân Ảnh',
-    description: 'Thẻ cũ.',
-    statLabel: '+1 Tia',
-    rarity: 'epic',
-    maxLevel: 4,
-    accent: '#f0c97a',
-    icon: '✦',
-    classes: [],
-    apply: (p) => {
-      p.projectileCount = Math.min(5, p.projectileCount + 1);
-    },
-  },
-  {
-    id: 'pierce',
-    title: 'Xuyên Giáp Cổ',
-    description: 'Thẻ cũ.',
-    statLabel: '+1 Xuyên',
-    rarity: 'rare',
-    maxLevel: 4,
-    accent: '#9bb5d6',
-    icon: '➤',
-    classes: [],
-    apply: (p) => {
-      p.pierce += 1;
-    },
-  },
-  {
-    id: 'splashFire',
-    title: 'Hỏa Ấn Tro Tàn',
-    description: 'Thẻ cũ.',
-    statLabel: 'Nổ lan',
-    rarity: 'rare',
-    maxLevel: 3,
-    accent: '#e07a38',
-    icon: '🔥',
-    classes: [],
-    apply: (p) => {
-      p.splashRadius = Math.max(48, p.splashRadius + 24);
-      p.burnOnHit = Math.max(2.0, p.burnOnHit + 0.8);
-    },
-  },
-  {
-    id: 'evoSoulPiercer',
-    title: 'TIẾN HÓA: Xuyên Tâm Linh Hồn',
-    description: 'Thẻ cũ.',
-    statLabel: '+2 Xuyên',
-    rarity: 'evolution',
-    maxLevel: 1,
-    accent: '#f0947a',
-    icon: '❖',
-    classes: [],
-    apply: (p) => {
-      p.pierce += 2;
-    },
-  },
 ];
+
+/** Historical labels only — kept out of `UPGRADES` so new run logs stay clean. */
+export const LEGACY_UPGRADE_LABELS: Record<LegacyUpgradeId, string> = {
+  multiShot: 'Tam Phân Ảnh (cũ)',
+  pierce: 'Xuyên Giáp Cổ (cũ)',
+  splashFire: 'Hỏa Ấn Tro Tàn (cũ)',
+  evoSoulPiercer: 'Xuyên Tâm Linh Hồn (cũ)',
+};
 
 export const UPGRADE_MAP: Record<UpgradeId, UpgradeDefinition> = Object.fromEntries(
   UPGRADES.map((u) => [u.id, u])
@@ -877,23 +840,7 @@ export function rollUpgradeChoices(
       accent: u.accent,
       icon: u.icon,
       classTag:
-        u.classes && u.classes.length === 1
-          ? HERO_CLASS_MAP[u.classes[0]].name
-          : u.classes?.length === 2 &&
-              u.classes.includes('duelist') &&
-              u.classes.includes('warden')
-            ? 'Cận chiến'
-            : u.classes?.length === 2 &&
-                u.classes.includes('pyro') &&
-                u.classes.includes('frost')
-              ? 'Nguyên tố'
-              : u.classes?.length === 2 &&
-                  u.classes.includes('ranger') &&
-                  u.classes.includes('void')
-                ? 'Tầm xa'
-                : u.classes?.length === 3
-                  ? 'Cơ động'
-                  : undefined,
+        u.tag ?? (u.classes?.length === 1 ? HERO_CLASS_MAP[u.classes[0]].name : undefined),
     });
   }
 

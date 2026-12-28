@@ -1,6 +1,6 @@
 import type { User } from '@supabase/supabase-js';
 import type { RunRecord } from './database';
-import { createInitialMetaLevels } from './meta';
+import { createInitialMetaLevels, getTotalShardsSpent } from './meta';
 import { supabase } from './supabase';
 import type {
   DungeonMapId,
@@ -54,6 +54,8 @@ const DEFAULT_NAME = 'Lữ Khách';
 let currentUser: User | null = null;
 let currentDisplayName = DEFAULT_NAME;
 let profilePushTimer: number | null = null;
+let pendingSave: SaveData | null = null;
+let flushListenerAttached = false;
 
 function sanitizeName(name: string): string {
   const trimmed = name.trim().slice(0, 24);
@@ -77,12 +79,32 @@ function extractSettings(save: SaveData): GameSettings {
   };
 }
 
-export function getActiveCloudUser(): User | null {
-  return currentUser;
+function clearPendingSync(): void {
+  if (profilePushTimer !== null) {
+    window.clearTimeout(profilePushTimer);
+    profilePushTimer = null;
+  }
+  pendingSave = null;
 }
 
-export function getActiveDisplayName(): string {
-  return currentDisplayName;
+function flushPendingSync(): void {
+  if (!pendingSave || !supabase || !currentUser) return;
+  const toPush = pendingSave;
+  clearPendingSync();
+  void pushProfileNow(toPush);
+}
+
+function ensureFlushListeners(): void {
+  if (flushListenerAttached || typeof window === 'undefined') return;
+  flushListenerAttached = true;
+  window.addEventListener('pagehide', flushPendingSync);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') flushPendingSync();
+  });
+}
+
+export function getActiveCloudUser(): User | null {
+  return currentUser;
 }
 
 export function setActiveCloudIdentity(
@@ -101,6 +123,7 @@ export function onCloudAuthChange(
   const { data } = supabase.auth.onAuthStateChange((_event, session) => {
     const user = session?.user ?? null;
     currentUser = user;
+    if (!user) clearPendingSync();
     handler(user);
   });
   return () => data.subscription.unsubscribe();
@@ -155,6 +178,7 @@ export async function signInCloud(
 }
 
 export async function signOutCloud(): Promise<void> {
+  clearPendingSync();
   if (!supabase) return;
   await supabase.auth.signOut();
   currentUser = null;
@@ -176,7 +200,13 @@ export async function fetchCloudProfile(
   return data as CloudProfileRow;
 }
 
-/** Merge local IndexedDB save with cloud profile without losing progress. */
+/**
+ * Merge local IndexedDB save with cloud profile safely:
+ * - Unlocks & meta levels union/max so no unlock is lost.
+ * - Lifetime earned shards are computed monotonically (`totalEarned - totalSpent`)
+ *   so spending shards on Device A can never duplicate shards when syncing Device B!
+ * - Settings, selected hero, and selected map follow whichever save is newer.
+ */
 export function mergeSaveWithCloud(
   local: SaveData,
   cloud: CloudProfileRow
@@ -196,14 +226,78 @@ export function mergeSaveWithCloud(
       Math.max(local.metaLevels[key] ?? 0, cloud.meta_levels?.[key] ?? 0)
     );
   }
+
+  const unlockedClasses = [...unlocked];
+  const localSpent = getTotalShardsSpent(local.unlockedClasses, local.metaLevels);
+  const cloudUnlocked = cloud.unlocked_classes ?? [];
+  const cloudMeta = cloud.meta_levels ?? createInitialMetaLevels();
+  const cloudSpent = getTotalShardsSpent(cloudUnlocked, cloudMeta);
+  const localEarned = Math.max(local.totalShardsEarned ?? 0, local.soulShards + localSpent);
+  const cloudEarned = (cloud.soul_shards ?? 0) + cloudSpent;
+  const totalShardsEarned = Math.max(localEarned, cloudEarned);
+  const mergedSpent = getTotalShardsSpent(unlockedClasses, metaLevels);
+  const soulShards = Math.max(0, totalShardsEarned - mergedSpent);
+
+  const cloudUpdatedMs = Date.parse(cloud.updated_at || '') || 0;
+  const preferCloudPrefs = cloudUpdatedMs > (local.updatedAt || 0);
+  const cloudSettings = cloud.settings ?? {};
+  const prefs: Partial<SaveData> = preferCloudPrefs
+    ? {
+        masterVolume:
+          typeof cloudSettings.masterVolume === 'number'
+            ? cloudSettings.masterVolume
+            : local.masterVolume,
+        sfxVolume:
+          typeof cloudSettings.sfxVolume === 'number'
+            ? cloudSettings.sfxVolume
+            : local.sfxVolume,
+        bgmVolume:
+          typeof cloudSettings.bgmVolume === 'number'
+            ? cloudSettings.bgmVolume
+            : local.bgmVolume,
+        muted:
+          typeof cloudSettings.muted === 'boolean' ? cloudSettings.muted : local.muted,
+        bgmMuted:
+          typeof cloudSettings.bgmMuted === 'boolean'
+            ? cloudSettings.bgmMuted
+            : local.bgmMuted,
+        brightness:
+          typeof cloudSettings.brightness === 'number'
+            ? cloudSettings.brightness
+            : local.brightness,
+        quality: cloudSettings.quality ?? local.quality,
+        fpsLimit: cloudSettings.fpsLimit ?? local.fpsLimit,
+        showFps:
+          typeof cloudSettings.showFps === 'boolean'
+            ? cloudSettings.showFps
+            : local.showFps,
+        aimMode: cloudSettings.aimMode ?? local.aimMode,
+        screenShake:
+          typeof cloudSettings.screenShake === 'boolean'
+            ? cloudSettings.screenShake
+            : local.screenShake,
+        showDamageNumbers:
+          typeof cloudSettings.showDamageNumbers === 'boolean'
+            ? cloudSettings.showDamageNumbers
+            : local.showDamageNumbers,
+        selectedClass: unlocked.has(cloud.selected_class)
+          ? cloud.selected_class
+          : local.selectedClass,
+        selectedMap: cloud.selected_map ?? local.selectedMap,
+      }
+    : {};
+
   return {
     ...local,
+    ...prefs,
     highScore: Math.max(local.highScore, cloud.high_score ?? 0),
     bestTime: Math.max(local.bestTime, cloud.best_time ?? 0),
     wins: Math.max(local.wins, cloud.wins ?? 0),
     totalRuns: Math.max(local.totalRuns, cloud.total_runs ?? 0),
-    soulShards: Math.max(local.soulShards, cloud.soul_shards ?? 0),
-    unlockedClasses: [...unlocked],
+    soulShards,
+    totalShardsEarned,
+    updatedAt: Math.max(local.updatedAt || 0, cloudUpdatedMs),
+    unlockedClasses,
     clearedMaps: [...cleared],
     metaLevels,
   };
@@ -240,15 +334,18 @@ export async function pushProfileNow(
   return { ok: true, error: null };
 }
 
-/** Debounced background profile sync so sliders/upgrades never spam the API. */
+/** Debounced background profile sync; auto-flushes on tab hide/close. */
 export function queueProfileSync(save: SaveData): void {
   if (!supabase || !currentUser) return;
+  ensureFlushListeners();
+  pendingSave = save;
   if (profilePushTimer !== null) {
     window.clearTimeout(profilePushTimer);
   }
   profilePushTimer = window.setTimeout(() => {
-    profilePushTimer = null;
-    void pushProfileNow(save);
+    const toPush = pendingSave;
+    clearPendingSync();
+    if (toPush) void pushProfileNow(toPush);
   }, 850);
 }
 
@@ -263,11 +360,13 @@ export async function renameCloudPlayer(
   const res = await pushProfileNow(save, clean);
   if (!res.ok) return { ok: false, displayName: currentDisplayName, error: res.error };
 
-  // Refresh name on past leaderboard rows owned by this user
-  await supabase
+  const { error: runsError } = await supabase
     .from('runs')
     .update({ player_name: clean })
     .eq('user_id', currentUser.id);
+  if (runsError) {
+    return { ok: false, displayName: clean, error: runsError.message };
+  }
   return { ok: true, displayName: clean, error: null };
 }
 

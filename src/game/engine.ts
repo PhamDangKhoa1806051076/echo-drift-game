@@ -15,6 +15,9 @@ import {
   MAX_FLARES,
   MAX_FLOATING_TEXTS,
   MAX_PARTICLES,
+  MAX_PROJECTILES,
+  MAX_SHOCKWAVES,
+  MAX_XP_ORBS,
   MINIBOSS_TIME_SECONDS,
   MIN_FRAME_MS,
   MIN_FRAME_MS_30,
@@ -180,6 +183,16 @@ export class GameEngine {
   private corpses: Corpse[] = [];
   private flares: AttackFlare[] = [];
   private floatingTexts: FloatingText[] = [];
+  /** Queued AoE/thorns/spread hits flushed after entity loops exit to prevent splice re-entrancy. */
+  private deferredHits: Array<{
+    enemy: Enemy;
+    damage: number;
+    fromEcho: boolean;
+    isCrit: boolean;
+    color?: string;
+    armorPiercing: boolean;
+    burnDuration?: number;
+  }> = [];
   private upgradeLevels: Record<UpgradeId, number> = createInitialUpgradeLevels();
   private upgradeChoices: UpgradeChoice[] = [];
   private banner: BannerAlert | null = null;
@@ -202,17 +215,7 @@ export class GameEngine {
     this.crates = new CrateSystem({
       nextId: () => this.nextEntityId++,
       spawnBurst: (x, y, color, count, speed) => this.spawnBurst(x, y, color, count, speed),
-      spawnXpOrb: (x, y, vx, vy, value) =>
-        this.xpOrbs.push({
-          x,
-          y,
-          vx,
-          vy,
-          value,
-          radius: 6,
-          color: COLORS.xpSmall,
-          bobOffset: Math.random() * Math.PI * 2,
-        }),
+      spawnXpOrb: (x, y, vx, vy, value) => this.spawnXpOrb(x, y, vx, vy, value),
       spawnPickup: (x, y, kind) => this.spawnPickup(x, y, kind),
       playHit: (killed) => this.sound.playHit(killed),
     });
@@ -406,6 +409,7 @@ export class GameEngine {
     this.corpses = [];
     this.flares = [];
     this.floatingTexts = [];
+    this.deferredHits = [];
     this.upgradeLevels = createInitialUpgradeLevels();
     this.upgradeChoices = [];
     this.banner = {
@@ -454,9 +458,11 @@ export class GameEngine {
     this.enemies = [];
     this.xpOrbs = [];
     this.pickups = [];
+    this.particles = [];
     this.corpses = [];
     this.flares = [];
     this.floatingTexts = [];
+    this.deferredHits = [];
     this.banner = null;
     this.combo = 0;
     this.comboTimer = 0;
@@ -764,9 +770,12 @@ export class GameEngine {
       maxLife: 0.8,
       angle: this.player.angle,
     });
-    this.player.trail = this.player.trail
-      .map((t) => ({ ...t, life: t.life - dt }))
-      .filter((t) => t.life > 0);
+    for (let i = this.player.trail.length - 1; i >= 0; i--) {
+      this.player.trail[i].life -= dt;
+      if (this.player.trail[i].life <= 0) {
+        this.player.trail.splice(i, 1);
+      }
+    }
 
     this.menuPulseTimer -= dt;
     if (this.menuPulseTimer <= 0) {
@@ -828,6 +837,7 @@ export class GameEngine {
     this.hazards.update(dt);
     this.updateProjectiles(dt);
     this.updateEnemies(dt);
+    this.flushDeferredHits();
     this.updateXpOrbs(dt);
     this.updatePickups(dt);
     this.crates.update(dt, this.player, this.getCurrentMap().pillars);
@@ -1079,6 +1089,7 @@ export class GameEngine {
           echo.x = oldX;
           echo.y = oldY;
           this.resolvePillarCollision(p);
+          clampToArena(p);
           p.invulnTimer = Math.max(p.invulnTimer, 0.28);
           p.squashX = 1.24;
           p.squashY = 0.8;
@@ -1197,6 +1208,10 @@ export class GameEngine {
     const startX = originX + Math.cos(angle) * 14;
     const startY = originY + Math.sin(angle) * 14;
     const heroAccent = HERO_CLASS_MAP[p.classId].accent;
+    if (this.projectiles.length >= MAX_PROJECTILES) {
+      const oldest = this.projectiles.findIndex((item) => !item.fromEnemy);
+      if (oldest !== -1) this.projectiles.splice(oldest, 1);
+    }
     this.projectiles.push({
       id: this.nextEntityId++,
       x: startX,
@@ -1659,7 +1674,7 @@ export class GameEngine {
           e.burnTickTimer = 0.45;
           const burnDmg = Math.max(
             6,
-            Math.round(p.damage * 0.42 * p.pyroBurnDamageMult)
+            Math.round(p.damage * 0.42 * p.pyroBurnDamageMult * p.elementalDmgMult)
           );
           const dead = this.damageEnemy(e, burnDmg, false, false, '#f59e58', true);
           if (dead) continue;
@@ -2270,20 +2285,30 @@ export class GameEngine {
 
     this.spawnBurst(e.x, e.y, color, isBoss ? 34 : 9, isBoss ? 320 : 180);
 
-    // Ember Pyromancer: burning enemies explode & spread fire on death!
+    // Ember Pyromancer: burning enemies explode & spread fire on death (deferred for safe loop mutation)
     if (e.burnTimer > 0 && this.player.attack === 'fireball') {
       const spreadR = 92 * this.player.pyroSpreadRadiusMult;
       this.spawnShockwave(e.x, e.y, spreadR, '#ff9a44', 2.4);
       const spreadDmg = Math.max(
         8,
-        Math.round(this.player.damage * 0.55 * this.player.pyroBurnDamageMult)
+        Math.round(
+          this.player.damage *
+            0.55 *
+            this.player.pyroBurnDamageMult *
+            this.player.elementalDmgMult
+        )
       );
-      for (let k = this.enemies.length - 1; k >= 0; k--) {
-        const other = this.enemies[k];
-        if (!other) continue;
+      for (const other of this.enemies) {
         if (Math.hypot(other.x - e.x, other.y - e.y) <= spreadR + other.radius) {
-          other.burnTimer = Math.max(other.burnTimer, 2.4);
-          this.damageEnemy(other, spreadDmg, false, false, '#ffaa55', true);
+          this.deferredHits.push({
+            enemy: other,
+            damage: spreadDmg,
+            fromEcho: false,
+            isCrit: false,
+            color: '#ffaa55',
+            armorPiercing: true,
+            burnDuration: 2.4,
+          });
         }
       }
     }
@@ -2315,16 +2340,7 @@ export class GameEngine {
     for (let i = 0; i < orbCount; i++) {
       const a = Math.random() * Math.PI * 2;
       const push = isBoss ? 130 + Math.random() * 90 : 45;
-      this.xpOrbs.push({
-        x: e.x,
-        y: e.y,
-        vx: Math.cos(a) * push,
-        vy: Math.sin(a) * push,
-        value: perOrb,
-        radius: perOrb >= 25 ? 7.5 : 5.5,
-        color: perOrb >= 25 ? COLORS.xpLarge : COLORS.xpSmall,
-        bobOffset: Math.random() * Math.PI * 2,
-      });
+      this.spawnXpOrb(e.x, e.y, Math.cos(a) * push, Math.sin(a) * push, perOrb);
     }
 
     if (isBoss) {
@@ -2433,19 +2449,24 @@ export class GameEngine {
       }
     }
 
-    // Thorns retaliation hurts & pushes back nearby attackers
+    // Thorns retaliation hurts & pushes back nearby attackers (deferred for safe loop mutation)
     if (p.thorns > 0) {
       this.spawnShockwave(p.x, p.y, 110, '#d98a66', 2.8);
-      for (let i = this.enemies.length - 1; i >= 0; i--) {
-        const e = this.enemies[i];
-        if (!e) continue;
+      for (const e of this.enemies) {
         const edx = e.x - p.x;
         const edy = e.y - p.y;
         const ed = Math.hypot(edx, edy) || 1;
         if (ed <= 115 + e.radius) {
           e.vx += (edx / ed) * 190;
           e.vy += (edy / ed) * 190;
-          this.damageEnemy(e, p.thorns, false, false, '#f0a680', true);
+          this.deferredHits.push({
+            enemy: e,
+            damage: p.thorns,
+            fromEcho: false,
+            isCrit: false,
+            color: '#f0a680',
+            armorPiercing: true,
+          });
         }
       }
     }
@@ -2587,6 +2608,7 @@ export class GameEngine {
     const delta = Math.max(0, earned - this.lastRunShards);
     this.lastRunShards = Math.max(this.lastRunShards, earned);
     this.save.soulShards += delta;
+    this.save.totalShardsEarned = (this.save.totalShardsEarned ?? 0) + delta;
     persistSave(this.save);
 
     // Same id after an endless continuation, so one run stays one record
@@ -2608,6 +2630,60 @@ export class GameEngine {
     this.shakeIntensity = Math.min(20, Math.max(this.shakeIntensity, amount));
   }
 
+  private spawnXpOrb(
+    x: number,
+    y: number,
+    vx: number,
+    vy: number,
+    value: number
+  ): void {
+    // Merge into an existing un-magnetized orb when capped so no XP is lost
+    if (this.xpOrbs.length >= MAX_XP_ORBS) {
+      const target = this.xpOrbs[0];
+      if (target) {
+        target.value += value;
+        if (target.value >= 25) {
+          target.radius = 7.5;
+          target.color = COLORS.xpLarge;
+        }
+      }
+      return;
+    }
+    this.xpOrbs.push({
+      x,
+      y,
+      vx,
+      vy,
+      value,
+      radius: value >= 25 ? 7.5 : 5.5,
+      color: value >= 25 ? COLORS.xpLarge : COLORS.xpSmall,
+      bobOffset: Math.random() * Math.PI * 2,
+    });
+  }
+
+  private flushDeferredHits(): void {
+    let guard = 0;
+    while (this.deferredHits.length > 0 && guard < 256) {
+      guard += 1;
+      const batch = this.deferredHits.splice(0, this.deferredHits.length);
+      for (const hit of batch) {
+        if (hit.enemy.hp <= 0) continue;
+        if (hit.burnDuration) {
+          hit.enemy.burnTimer = Math.max(hit.enemy.burnTimer, hit.burnDuration);
+        }
+        this.damageEnemy(
+          hit.enemy,
+          hit.damage,
+          hit.fromEcho,
+          hit.isCrit,
+          hit.color,
+          hit.armorPiercing
+        );
+      }
+    }
+    this.deferredHits.length = 0;
+  }
+
   private spawnShockwave(
     x: number,
     y: number,
@@ -2615,6 +2691,7 @@ export class GameEngine {
     color: string,
     lineWidth: number
   ): void {
+    if (this.shockwaves.length >= MAX_SHOCKWAVES) this.shockwaves.shift();
     this.shockwaves.push({
       x,
       y,
@@ -2916,6 +2993,10 @@ export class GameEngine {
     };
     const still = this.phase !== 'playing' && this.phase !== 'menu';
     this.renderer.render(state, still);
+  }
+
+  public refreshSprites(): void {
+    this.renderer.refreshSprites();
   }
 
   public destroy(): void {

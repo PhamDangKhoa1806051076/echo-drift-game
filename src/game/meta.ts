@@ -343,6 +343,21 @@ export function getTotalMetaSpent(
   return total;
 }
 
+export function getTotalHeroUnlockSpent(unlockedClasses: HeroClassId[]): number {
+  let total = 0;
+  for (const id of unlockedClasses) {
+    total += HERO_CLASS_MAP[id]?.unlockCost ?? 0;
+  }
+  return total;
+}
+
+export function getTotalShardsSpent(
+  unlockedClasses: HeroClassId[],
+  metaLevels: Record<MetaUpgradeId, number>
+): number {
+  return getTotalHeroUnlockSpent(unlockedClasses) + getTotalMetaSpent(metaLevels);
+}
+
 export function applyMetaUpgrades(
   player: Player,
   levels: Record<MetaUpgradeId, number>

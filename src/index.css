@@ -1045,6 +1045,7 @@ kbd {
   height: 100%;
   transform-origin: 0 50%;
   will-change: transform;
+  background: linear-gradient(90deg, #b5843a 0%, #f2d493 100%);
 }
 
 .bar--hp {
@@ -1335,10 +1336,6 @@ kbd {
   overflow: hidden;
 }
 
-.od-bar-fill {
-  background: linear-gradient(90deg, #b5843a 0%, #f2d493 100%);
-}
-
 .od-bar-fill--skill {
   background: linear-gradient(90deg, #5ec7b7 0%, #f3ecdd 100%);
 }
@@ -1482,7 +1479,7 @@ kbd {
 
 .end-open,
 .pause-open {
-  width: min(720px, 100%);
+  width: min(1040px, 100%);
   text-align: center;
 }
 
@@ -1575,10 +1572,6 @@ kbd {
   justify-content: center;
   align-items: center;
   gap: 12px;
-}
-
-.pause-open {
-  width: min(1040px, 100%);
 }
 
 .pause-open .settings-grid {
@@ -2142,18 +2135,16 @@ kbd {
   background: rgba(245, 212, 122, 0.08);
 }
 
-.hud-armor-tag,
 .hud-shield-tag {
   font-style: normal;
   font-weight: 700;
+  color: #8ec5e8;
 }
 
 .hud-armor-tag {
+  font-style: normal;
+  font-weight: 700;
   color: #9bb5d6;
-}
-
-.hud-shield-tag {
-  color: #8ec5e8;
 }
 
 .bar-fill--shield {

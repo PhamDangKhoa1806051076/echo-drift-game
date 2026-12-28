@@ -184,6 +184,14 @@ export class GameRenderer {
     this.canvas.removeEventListener('contextrestored', this.restore);
   }
 
+  /** Re-bake sprites after progressive background image loads finish. */
+  public refreshSprites(): void {
+    if (this.dpr <= 0) return;
+    this.sprites = bakeSprites(this.images, this.dpr);
+    this.sceneryMap = null;
+    this.onRestored();
+  }
+
   /** Sleep or a driver reset empties the pictures too, so paint them again. */
   private restore = (): void => {
     this.bake();

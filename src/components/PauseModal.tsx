@@ -1,5 +1,5 @@
 import type { GameSettings, GameSnapshot } from '../game/types';
-import { SettingsPanel } from './SettingsScreen';
+import { SettingsPanel } from './SettingsPanel';
 
 interface PauseModalProps {
   snapshot: GameSnapshot;

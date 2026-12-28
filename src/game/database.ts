@@ -1,5 +1,4 @@
-import { pushRunToCloud } from './cloud';
-import type { DungeonMapId, HeroClassId, SaveData, UpgradeId } from './types';
+import type { DungeonMapId, HeroClassId, SaveData } from './types';
 
 /*
  * Game database: IndexedDB, built into every browser, so the game stays a set
@@ -23,21 +22,35 @@ export interface RunRecord {
   time: number;
   kills: number;
   level: number;
-  upgrades: Record<UpgradeId, number>;
+  upgrades: Record<string, number>;
+}
+
+type RunSavedListener = (run: RunRecord) => void;
+let runSavedListener: RunSavedListener | null = null;
+
+/** Inject an optional cloud/telemetry listener without coupling IDB to Supabase (DIP). */
+export function setRunSavedListener(listener: RunSavedListener | null): void {
+  runSavedListener = listener;
 }
 
 let connection: Promise<IDBDatabase> | null = null;
 
 function connect(): Promise<IDBDatabase> {
-  connection ??= new Promise((resolve, reject) => {
-    const open = indexedDB.open(DB_NAME, DB_VERSION);
-    open.onupgradeneeded = () => {
-      open.result.createObjectStore(PROFILE);
-      open.result.createObjectStore(RUNS, { keyPath: 'id' });
-    };
-    open.onsuccess = () => resolve(open.result);
-    open.onerror = () => reject(open.error);
-  });
+  if (!connection) {
+    connection = new Promise((resolve, reject) => {
+      const open = indexedDB.open(DB_NAME, DB_VERSION);
+      open.onupgradeneeded = () => {
+        open.result.createObjectStore(PROFILE);
+        open.result.createObjectStore(RUNS, { keyPath: 'id' });
+      };
+      open.onsuccess = () => resolve(open.result);
+      open.onerror = () => {
+        // Clear cached rejected promise so subsequent operations can retry
+        connection = null;
+        reject(open.error);
+      };
+    });
+  }
   return connection;
 }
 
@@ -68,9 +81,7 @@ export function saveRun(run: RunRecord): void {
   query(RUNS, 'readwrite', (s) => s.put(run)).catch((error) => {
     console.warn('Run history could not be saved', error);
   });
-  void pushRunToCloud(run).catch(() => {
-    // Offline or signed out — run stays safely in IndexedDB
-  });
+  runSavedListener?.(run);
 }
 
 export function listRuns(): Promise<RunRecord[]> {

@@ -16,6 +16,9 @@ export const MAX_FLOATING_TEXTS = 65;
 export const MAX_ENEMIES = 135;
 export const MAX_CORPSES = 48;
 export const MAX_FLARES = 48;
+export const MAX_SHOCKWAVES = 28;
+export const MAX_XP_ORBS = 180;
+export const MAX_PROJECTILES = 220;
 
 export const COMBO_TIMEOUT_SECONDS = 3.2;
 export const OVERDRIVE_DURATION_SECONDS = 6.0;
