@@ -204,6 +204,22 @@
 - [x] **`src/game/playerFactory.ts` (Factory & Pure Helpers):** Tách `createInitialPlayer`, `calcXpToNext`, `resolvePillarCollision`, `clampToArena`, `rollPlayerDamage`.
 - [x] **`src/game/engine.ts` gọn nhẹ hơn (`3,557` → `2,932` dòng, `-625` dòng):** Đóng vai trò điều phối vòng lặp & state machine sạch sẽ.
 
+### V4.0 — Đã Hoàn Thành Trên Nhánh `feat/v4.0-cleanup-bugfix-web-perf`: Dọn Rác, Vá Bug & Tối Ưu Web
+- [x] **Tài nguyên gọn nhẹ:** Xóa 2 ảnh chết `player.png` & `player_echo.png` (`-124.6 KB`), nén 7 sprite PNG → WebP qua `scripts/optimize_assets.py` (`655.4 KB → 158.1 KB`, `-75.9%`).
+- [x] **Tối ưu khởi động web:** Self-host font `@fontsource/cinzel`, `inter`, `jetbrains-mono` (subset VI/Latin, 0 request CDN ngoài), `base: './'`, progressive asset loading, tách chunk `vendor-react`, `vendor-supabase`, `React.lazy` cho màn phụ, lazy-load Supabase.
+- [x] **Sửa bug & bảo mật cloud:** Chống nhân đôi Mảnh Linh Hồn khi sync 2 thiết bị (`totalShardsEarned - totalSpent`), flush sync trên `pagehide`/`visibilitychange`, reset promise IndexedDB khi lỗi, sửa `elementalDmgMult` thiếu ở burn/explosion, thêm `clampToArena` khi Void đổi chỗ, `deferredHits` chống splice lỗi vòng lặp, đặt trần `shockwaves`/`xpOrbs`/`projectiles`.
+- [x] **Tách UI & Kiểm thử:** Tách `SettingsPanel.tsx` & `CloudAccountSection.tsx`, thêm `vitest`, `.github/workflows/ci.yml`, `tests/` (`11` test ban đầu).
+
+### V4.1 — Đã Hoàn Thành Trên Nhánh `feat/v4.1-solid-systems-echo-depth`: SOLID Nâng Cao & Đột Phá Gameplay
+- [x] **Hoàn thiện SOLID / OCP / SRP:**
+  - `src/game/waveDirector.ts` (`WaveDirector`), `src/game/vfxSystem.ts` (`VfxSystem`), `src/game/altarSystem.ts` (`AltarSystem`), `src/game/spatialGrid.ts` (`SpatialGrid` — thay thế kiểm tra 10 quái theo thứ tự spawn!).
+  - Đưa toàn bộ nhánh `if (p.attack === ...)` còn lại vào lifecycle hooks của `COMBAT_STRATEGIES` (`onDashTick`, `onEchoBurst`, `onEnemyKilled`, `onEnemyBulletBlock`).
+  - `engine.ts` giảm tiếp xuống **`2,765` dòng** (từ `3,557` dòng).
+- [x] **Echo Chain Reaction (`COMBO ECHO`):** Khi 2 Bóng Echo nằm gần nhau (có đường nối nét đứt vàng trên sân), 1 bóng nổ sẽ kích nổ dây chuyền bóng còn lại với **`+50% ST` & `+25%` bán kính**!
+- [x] **Boss Đa Pha (`<50% HP`):** Boss & Mini-Boss nổi giận ở Pha II — tăng tốc `18%`, gọi đệ trợ thủ, bắn vòng xoáy nhanh & dày hơn kèm vòng đất đỏ rực.
+- [x] **Bệ Huyết Ấn (Dynamic Altar Events):** Xuất hiện mỗi `90s` (lần đầu ở `01:15`), đứng giữ vòng `3.8s` để nhận **`+20 ◈`**, **`+35 HP`**, đầy khiên và **+1 Cấp mới miễn phí**!
+- [x] **Chế độ Thử Thách Ngày (Daily Seed):** Dùng `createSeededRng(YYYYMMDD)` từ `src/game/rng.ts` — bấm `THỬ THÁCH NGÀY` ngay trên màn hình Title.
+
 ### ▶ VIỆC LÀM TIẾP THEO — Cân Bằng Thực Chiến & Mở Rộng V3.5/V4
 
 > **Yêu cầu:** mỗi nhân vật có cơ chế khác nhau, không phải ai cũng đánh bằng cách bắn. Cách đánh quái cũng khác nhau. Tìm hiểu các game hầm ngục, game idle, sinh tồn 2D và Soul Knight để tham khảo, không sao chép.

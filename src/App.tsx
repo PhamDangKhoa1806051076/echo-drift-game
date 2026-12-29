@@ -169,7 +169,8 @@ export function App() {
     };
   }, [syncWithCloud]);
 
-  const handleStart = () => engineRef.current?.startNewRun();
+  const handleStart = () => engineRef.current?.startNewRun('standard');
+  const handleStartDaily = () => engineRef.current?.startNewRun('daily');
   const handleContinueEndless = () => engineRef.current?.continueEndless();
   const handleMenu = () => engineRef.current?.returnToMenu();
   const handleOpenHeroes = () => engineRef.current?.setPhase('heroes');
@@ -271,6 +272,7 @@ export function App() {
         <StartScreen
           snapshot={snapshot}
           onStart={handleStart}
+          onStartDaily={handleStartDaily}
           onOpenHeroes={handleOpenHeroes}
           onOpenMaps={handleOpenMaps}
           onOpenShrine={handleOpenShrine}

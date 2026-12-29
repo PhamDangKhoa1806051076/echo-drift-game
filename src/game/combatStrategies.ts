@@ -1,7 +1,7 @@
 import { ARENA_HEIGHT, ARENA_WIDTH, COLORS } from './constants';
 import { HERO_CLASS_MAP } from './meta';
 import { rollPlayerDamage } from './playerFactory';
-import type { AttackFlare, Enemy, HeroAttackKind, Player } from './types';
+import type { AttackFlare, Enemy, HeroAttackKind, Player, Projectile } from './types';
 
 export interface ProjectileExtras {
   speedMult?: number;
@@ -27,7 +27,22 @@ export interface HeroCombatContext {
     pierceLeft: number,
     extra?: ProjectileExtras
   ) => void;
+  spawnFirePool: (
+    x: number,
+    y: number,
+    radius: number,
+    damage: number,
+    duration: number
+  ) => void;
   spawnFrostFlask: (x: number, y: number, damage: number, maxFlasks: number) => void;
+  detonateVoidMark: (enemy: Enemy) => void;
+  queueEnemyHit: (
+    enemy: Enemy,
+    damage: number,
+    color: string,
+    armorPiercing: boolean,
+    burnDuration?: number
+  ) => void;
   damageEnemy: (
     enemy: Enemy,
     amount: number,
@@ -71,7 +86,10 @@ export interface HeroCombatContext {
   playOverdrive: () => void;
 }
 
-/** Strategy interface (OCP): add a new hero weapon by registering a strategy here. */
+/**
+ * Strategy interface (OCP): add a new hero weapon by registering a strategy here.
+ * Optional lifecycle hooks replace scattered `if (p.attack === ...)` checks in GameEngine.
+ */
 export interface HeroCombatStrategy {
   performAttack: (
     ctx: HeroCombatContext,
@@ -83,6 +101,10 @@ export interface HeroCombatStrategy {
     echoBowCharge?: number
   ) => void;
   triggerSkill: (ctx: HeroCombatContext) => void;
+  onDashTick?: (ctx: HeroCombatContext, dt: number) => void;
+  onEchoBurst?: (ctx: HeroCombatContext, x: number, y: number, radius: number) => void;
+  onEnemyKilled?: (ctx: HeroCombatContext, enemy: Enemy) => void;
+  onEnemyBulletBlock?: (ctx: HeroCombatContext, proj: Projectile) => boolean;
 }
 
 const bowStrategy: HeroCombatStrategy = {
@@ -225,6 +247,28 @@ const bladesStrategy: HeroCombatStrategy = {
     ctx.playDash();
     ctx.addShake(7);
   },
+
+  onDashTick(ctx) {
+    const p = ctx.player;
+    for (let i = ctx.enemies.length - 1; i >= 0; i--) {
+      const e = ctx.enemies[i];
+      if (!e || p.dashHitIds.has(e.id)) continue;
+      if (Math.hypot(e.x - p.x, e.y - p.y) <= p.radius + e.radius + 18) {
+        p.dashHitIds.add(e.id);
+        ctx.spawnFlare(e.x, e.y, p.angle, 44, '#f0a69e', 'slash');
+        ctx.queueEnemyHit(
+          e,
+          Math.round(p.damage * p.duelistDashDamageMult),
+          '#f0a69e',
+          true
+        );
+        p.dashRechargeTimer = Math.min(
+          p.dashMaxCooldown,
+          p.dashRechargeTimer + p.duelistDashRefund + 0.02
+        );
+      }
+    }
+  },
 };
 
 const hammerStrategy: HeroCombatStrategy = {
@@ -316,6 +360,49 @@ const hammerStrategy: HeroCombatStrategy = {
     ctx.playOverdrive();
     ctx.addShake(10);
   },
+
+  onEnemyBulletBlock(ctx, proj) {
+    const p = ctx.player;
+    if (p.dashTimer > 0) return false;
+    const dx = proj.x - p.x;
+    const dy = proj.y - p.y;
+    const d = Math.hypot(dx, dy);
+    if (d > p.radius + 32 + proj.radius || d <= 8) return false;
+    const dot = (dx * Math.cos(p.angle) + dy * Math.sin(p.angle)) / d;
+    if (dot < p.wardenShieldArcCos) return false;
+
+    proj.fromEnemy = false;
+    proj.vx = -proj.vx * 1.45;
+    proj.vy = -proj.vy * 1.45;
+    proj.damage = Math.max(24, Math.round(p.damage * p.wardenReflectMult));
+    proj.color = '#ffe28a';
+    proj.life = 1.6;
+    proj.armorPiercing = true;
+    proj.hitIds.clear();
+    if (p.wardenAegisHeal) {
+      p.hp = Math.min(p.maxHp, p.hp + 4);
+    }
+    ctx.spawnBurst(proj.x, proj.y, '#ffe28a', 7, 150);
+    ctx.spawnShockwave(proj.x, proj.y, 40, '#e0b35a', 2.4);
+    ctx.playPickup();
+    if (!p.hammerCharged) {
+      p.shieldBlocks += 1;
+      if (p.shieldBlocks >= p.wardenBlocksNeeded) {
+        p.hammerCharged = true;
+        ctx.spawnFloatingText(p.x, p.y - 36, 'CHÙY ĐẦY LỰC!', '#ffe28a', 15);
+        ctx.playOverdrive();
+      } else {
+        ctx.spawnFloatingText(
+          p.x,
+          p.y - 28,
+          `CHẶN ${p.shieldBlocks}/${p.wardenBlocksNeeded}`,
+          '#f0d08a',
+          12
+        );
+      }
+    }
+    return true;
+  },
 };
 
 const fireballStrategy: HeroCombatStrategy = {
@@ -360,6 +447,49 @@ const fireballStrategy: HeroCombatStrategy = {
     ctx.playEchoBlast();
     ctx.addShake(10);
   },
+
+  onDashTick(ctx, dt) {
+    const p = ctx.player;
+    p.dashTrailTimer -= dt;
+    if (p.dashTrailTimer <= 0) {
+      p.dashTrailTimer = 0.055;
+      ctx.spawnFirePool(
+        p.x,
+        p.y + 8,
+        44,
+        Math.max(8, Math.round(p.damage * 0.44)),
+        2.2
+      );
+    }
+  },
+
+  onEchoBurst(ctx, x, y, radius) {
+    const p = ctx.player;
+    if (p.casterEchoZone <= 0) return;
+    ctx.spawnFirePool(
+      x,
+      y,
+      Math.max(66, radius * 0.68),
+      Math.round(p.damage * 0.52 * p.elementalDmgMult),
+      3.4 + p.casterEchoZone * 0.8
+    );
+  },
+
+  onEnemyKilled(ctx, e) {
+    const p = ctx.player;
+    if (e.burnTimer <= 0) return;
+    const spreadR = 92 * p.pyroSpreadRadiusMult;
+    ctx.spawnShockwave(e.x, e.y, spreadR, '#ff9a44', 2.4);
+    const spreadDmg = Math.max(
+      8,
+      Math.round(p.damage * 0.55 * p.pyroBurnDamageMult * p.elementalDmgMult)
+    );
+    for (const other of ctx.enemies) {
+      if (Math.hypot(other.x - e.x, other.y - e.y) <= spreadR + other.radius) {
+        ctx.queueEnemyHit(other, spreadDmg, '#ffaa55', true, 2.4);
+      }
+    }
+  },
 };
 
 const flaskStrategy: HeroCombatStrategy = {
@@ -387,6 +517,20 @@ const flaskStrategy: HeroCombatStrategy = {
     }
     ctx.playPickup();
     ctx.addShake(7);
+  },
+
+  onEchoBurst(ctx, x, y, radius) {
+    const p = ctx.player;
+    if (p.casterEchoZone <= 0) return;
+    for (const e of ctx.enemies) {
+      if (Math.hypot(e.x - x, e.y - y) <= radius * 1.15 + e.radius) {
+        e.slowTimer = Math.max(e.slowTimer, 2.8);
+        if (e.kind !== 'boss' && e.kind !== 'miniboss') {
+          e.freezeTimer = Math.max(e.freezeTimer, p.frostFreezeDuration);
+        }
+      }
+    }
+    ctx.spawnFlare(x, y, 0, radius * 1.1, '#9ce2ff', 'frost');
   },
 };
 
@@ -436,6 +580,18 @@ const daggerStrategy: HeroCombatStrategy = {
     }
     ctx.playEchoBlast();
     ctx.addShake(11);
+  },
+
+  onDashTick(ctx) {
+    const p = ctx.player;
+    for (let i = ctx.enemies.length - 1; i >= 0; i--) {
+      const e = ctx.enemies[i];
+      if (!e || p.dashHitIds.has(e.id) || e.voidMarkTimer <= 0) continue;
+      if (Math.hypot(e.x - p.x, e.y - p.y) <= p.radius + e.radius + 18) {
+        p.dashHitIds.add(e.id);
+        ctx.detonateVoidMark(e);
+      }
+    }
   },
 };
 

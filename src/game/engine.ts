@@ -1,5 +1,8 @@
+import { AltarSystem } from './altarSystem';
 import type { GameImages } from './assets';
 import { SoundEngine } from './audio';
+import { COMBAT_STRATEGIES } from './combatStrategies';
+import type { HeroCombatContext, ProjectileExtras } from './combatStrategies';
 import {
   ARENA_HEIGHT,
   ARENA_WIDTH,
@@ -9,24 +12,15 @@ import {
   DUNGEON_MAP_BY_ID,
   ENEMY_ARCHETYPES,
   FINAL_BOSS_TIME_SECONDS,
-  MAX_CORPSES,
   MAX_DT,
-  MAX_ENEMIES,
-  MAX_FLARES,
-  MAX_FLOATING_TEXTS,
-  MAX_PARTICLES,
   MAX_PROJECTILES,
-  MAX_SHOCKWAVES,
   MAX_XP_ORBS,
-  MINIBOSS_TIME_SECONDS,
   MIN_FRAME_MS,
   MIN_FRAME_MS_30,
   OVERDRIVE_DURATION_SECONDS,
   PLAYER_BASE,
   TARGET_SURVIVAL_SECONDS,
 } from './constants';
-import { COMBAT_STRATEGIES } from './combatStrategies';
-import type { HeroCombatContext, ProjectileExtras } from './combatStrategies';
 import { CrateSystem } from './crateSystem';
 import { saveRun } from './database';
 import { HazardSystem } from './hazardSystem';
@@ -46,9 +40,12 @@ import {
   rollPlayerDamage,
 } from './playerFactory';
 import { GameRenderer } from './renderer';
+import { createSeededRng, getDailySeed } from './rng';
+import { SpatialGrid } from './spatialGrid';
 import { persistSave } from './storage';
 import type {
   AimMode,
+  AltarEvent,
   AttackFlare,
   BannerAlert,
   BossHudInfo,
@@ -62,6 +59,7 @@ import type {
   FloatingText,
   GameCallbacks,
   GamePhase,
+  GameRunMode,
   GameSettings,
   HazardZone,
   HeroClassId,
@@ -83,6 +81,8 @@ import {
   createInitialUpgradeLevels,
   rollUpgradeChoices,
 } from './upgrades';
+import { VfxSystem } from './vfxSystem';
+import { WaveDirector } from './waveDirector';
 
 export interface RenderState {
   phase: GamePhase;
@@ -99,6 +99,7 @@ export interface RenderState {
   echos: EchoClone[];
   hazards: HazardZone[];
   crates: Crate[];
+  altar: AltarEvent | null;
   shockwaves: Shockwave[];
   projectiles: Projectile[];
   enemies: Enemy[];
@@ -141,6 +142,9 @@ export class GameEngine {
   private phase: GamePhase = 'menu';
   private runId = 0;
   private endless = false;
+  private runMode: GameRunMode = 'standard';
+  private dailySeed = getDailySeed();
+  private runRng: () => number = Math.random;
   private time = 0;
   private menuTime = 0;
   private score = 0;
@@ -148,7 +152,6 @@ export class GameEngine {
   private bossesKilled = 0;
   private bonusShardsEarned = 0;
   private lastRunShards = 0;
-  private wave = 1;
   private isNewRecord = false;
   private hitstopTimer = 0;
 
@@ -158,11 +161,10 @@ export class GameEngine {
   private overdriveTimer = 0;
   private rerollsLeft = BASE_REROLLS_PER_RUN;
 
-  private spawnTimer = 0.8;
-  private swarmTimer = 10;
-  private miniBossSpawned = false;
-  private finalBossSpawned = false;
-  private nextEndlessBossTime = FINAL_BOSS_TIME_SECONDS + 120;
+  private waveDirector: WaveDirector;
+  private altars: AltarSystem;
+  private vfx: VfxSystem;
+  private readonly enemyGrid = new SpatialGrid<Enemy>(ARENA_WIDTH, ARENA_HEIGHT, 96);
 
   private cameraX = ARENA_WIDTH / 2;
   private cameraY = ARENA_HEIGHT / 2;
@@ -174,15 +176,10 @@ export class GameEngine {
   private hazards: HazardSystem;
   private crates: CrateSystem;
   private combatContext: HeroCombatContext;
-  private shockwaves: Shockwave[] = [];
   private projectiles: Projectile[] = [];
   private enemies: Enemy[] = [];
   private xpOrbs: XpOrb[] = [];
   private pickups: Pickup[] = [];
-  private particles: Particle[] = [];
-  private corpses: Corpse[] = [];
-  private flares: AttackFlare[] = [];
-  private floatingTexts: FloatingText[] = [];
   /** Queued AoE/thorns/spread hits flushed after entity loops exit to prevent splice re-entrancy. */
   private deferredHits: Array<{
     enemy: Enemy;
@@ -212,6 +209,34 @@ export class GameEngine {
       this.needsRender = true;
     });
     this.applySettings();
+    this.vfx = new VfxSystem(() => this.renderer.particleDensity);
+    this.waveDirector = new WaveDirector({
+      getTime: () => this.time,
+      getEnemyCount: () => this.enemies.length,
+      hasActiveBoss: () =>
+        this.enemies.some((e) => e.kind === 'boss' || e.kind === 'miniboss'),
+      isEndless: () => this.endless,
+      getMap: () => this.getCurrentMap(),
+      getPlayerPos: () => this.player,
+      rng: () => this.runRng(),
+      spawnEnemy: (kind) => this.spawnEnemy(kind),
+      spawnEnemyAt: (kind, x, y) => this.spawnEnemyAt(kind, x, y),
+      spawnBoss: (kind, name) => this.spawnBoss(kind, name),
+      showBanner: (alert) => {
+        if (!this.banner) this.banner = alert;
+      },
+    });
+    this.altars = new AltarSystem({
+      nextId: () => this.nextEntityId++,
+      getPlayer: () => this.player,
+      getPillars: () => this.getCurrentMap().pillars,
+      getTime: () => this.time,
+      rng: () => this.runRng(),
+      onClaimed: (altar) => this.claimAltar(altar),
+      showBanner: (text, subtext, color) => {
+        this.banner = { text, subtext, color, life: 3.0 };
+      },
+    });
     this.crates = new CrateSystem({
       nextId: () => this.nextEntityId++,
       spawnBurst: (x, y, color, count, speed) => this.spawnBurst(x, y, color, count, speed),
@@ -244,7 +269,19 @@ export class GameEngine {
       },
       spawnProjectile: (ox, oy, a, dmg, isEcho, pierce, extra) =>
         this.spawnPlayerProjectile(ox, oy, a, dmg, isEcho, pierce, extra),
+      spawnFirePool: (x, y, r, dmg, dur) => this.hazards.spawnFirePool(x, y, r, dmg, dur),
       spawnFrostFlask: (x, y, dmg, max) => this.hazards.spawnFrostFlask(x, y, dmg, max),
+      detonateVoidMark: (enemy) => this.detonateVoidMark(enemy),
+      queueEnemyHit: (enemy, damage, color, armorPiercing, burnDuration) =>
+        this.deferredHits.push({
+          enemy,
+          damage,
+          fromEcho: false,
+          isCrit: false,
+          color,
+          armorPiercing,
+          burnDuration,
+        }),
       damageEnemy: (e, dmg, fromEcho, isCrit, color, pierce) =>
         this.damageEnemy(e, dmg, fromEcho, isCrit, color, pierce),
       damageCratesInRadius: (x, y, r, dmg) => this.crates.damageInRadius(x, y, r, dmg),
@@ -364,12 +401,15 @@ export class GameEngine {
     this.emitSnapshot();
   }
 
-  public startNewRun(): void {
+  public startNewRun(mode: GameRunMode = 'standard'): void {
     this.sound.unlock();
     this.sound.setBgmIntensity(true);
     const map = this.getCurrentMap();
     this.phase = 'playing';
     this.runId = Date.now();
+    this.runMode = mode;
+    this.dailySeed = getDailySeed();
+    this.runRng = mode === 'daily' ? createSeededRng(this.dailySeed) : Math.random;
     this.endless = false;
     this.time = 0;
     this.score = 0;
@@ -377,7 +417,6 @@ export class GameEngine {
     this.bossesKilled = 0;
     this.bonusShardsEarned = 0;
     this.lastRunShards = 0;
-    this.wave = 1;
     this.isNewRecord = false;
     this.hitstopTimer = 0;
     this.shakeIntensity = 0;
@@ -387,11 +426,8 @@ export class GameEngine {
     this.overdriveTimer = 0;
     this.rerollsLeft = BASE_REROLLS_PER_RUN;
 
-    this.spawnTimer = 0.65;
-    this.swarmTimer = 14;
-    this.miniBossSpawned = false;
-    this.finalBossSpawned = false;
-    this.nextEndlessBossTime = FINAL_BOSS_TIME_SECONDS + 120;
+    this.waveDirector.reset();
+    this.altars.reset();
 
     this.player = this.createPlayer();
     this.cameraX = this.player.x;
@@ -400,22 +436,18 @@ export class GameEngine {
     this.echos = [];
     this.hazards.reset();
     this.crates.reset();
-    this.shockwaves = [];
+    this.vfx.reset();
     this.projectiles = [];
     this.enemies = [];
     this.xpOrbs = [];
     this.pickups = [];
-    this.particles = [];
-    this.corpses = [];
-    this.flares = [];
-    this.floatingTexts = [];
     this.deferredHits = [];
     this.upgradeLevels = createInitialUpgradeLevels();
     this.upgradeChoices = [];
     this.banner = {
-      text: map.name.toUpperCase(),
+      text: mode === 'daily' ? `THỬ THÁCH NGÀY · ${this.dailySeed}` : map.name.toUpperCase(),
       subtext: `SPACE Dash · F ${HERO_CLASS_MAP[this.player.classId].skill.name} · E Overdrive`,
-      color: map.accent,
+      color: mode === 'daily' ? '#f0cf88' : map.accent,
       life: 2.8,
     };
 
@@ -437,7 +469,7 @@ export class GameEngine {
     this.endless = true;
     this.phase = 'playing';
     this.player.hp = Math.min(this.player.maxHp, this.player.hp + 45);
-    this.nextEndlessBossTime = this.time + 110;
+    this.waveDirector.scheduleNextEndlessBoss(this.time);
     this.banner = {
       text: 'ENDLESS MODE',
       subtext: 'Kẻ địch tăng sức mạnh không giới hạn',
@@ -453,15 +485,12 @@ export class GameEngine {
     this.echos = [];
     this.hazards.reset();
     this.crates.reset();
-    this.shockwaves = [];
+    this.vfx.reset();
+    this.altars.reset();
     this.projectiles = [];
     this.enemies = [];
     this.xpOrbs = [];
     this.pickups = [];
-    this.particles = [];
-    this.corpses = [];
-    this.flares = [];
-    this.floatingTexts = [];
     this.deferredHits = [];
     this.banner = null;
     this.combo = 0;
@@ -789,17 +818,12 @@ export class GameEngine {
       );
     }
 
-    this.updateShockwaves(dt);
-    this.updateParticles(dt);
+    this.vfx.update(dt, false);
   }
 
   private updateVisualOnly(dt: number): void {
     this.shakeIntensity = Math.max(0, this.shakeIntensity - dt * 24);
-    this.updateShockwaves(dt);
-    this.updateParticles(dt);
-    this.updateCorpses(dt);
-    this.updateFlares(dt);
-    this.updateFloatingTexts(dt);
+    this.vfx.update(dt, true);
   }
 
   private updatePlaying(dt: number): void {
@@ -832,20 +856,17 @@ export class GameEngine {
     }
 
     this.updatePlayer(dt);
-    this.updateWaveDirector(dt);
+    this.waveDirector.update(dt);
     this.updateEchos(dt);
     this.hazards.update(dt);
+    this.altars.update(dt);
     this.updateProjectiles(dt);
     this.updateEnemies(dt);
     this.flushDeferredHits();
     this.updateXpOrbs(dt);
     this.updatePickups(dt);
     this.crates.update(dt, this.player, this.getCurrentMap().pillars);
-    this.updateShockwaves(dt);
-    this.updateParticles(dt);
-    this.updateCorpses(dt);
-    this.updateFlares(dt);
-    this.updateFloatingTexts(dt);
+    this.vfx.update(dt, true);
 
     const smooth = 1 - Math.exp(-8.5 * dt);
     this.cameraX += (this.player.x - this.cameraX) * smooth;
@@ -931,41 +952,7 @@ export class GameEngine {
         angle: p.angle,
       });
 
-      // Class dash mechanics while lunging
-      if (p.attack === 'fireball') {
-        p.dashTrailTimer -= dt;
-        if (p.dashTrailTimer <= 0) {
-          p.dashTrailTimer = 0.055;
-          this.hazards.spawnFirePool(p.x, p.y + 8, 44, Math.max(8, Math.round(p.damage * 0.44)), 2.2);
-        }
-      } else if (p.attack === 'blades' || p.attack === 'dagger') {
-        for (let i = this.enemies.length - 1; i >= 0; i--) {
-          const e = this.enemies[i];
-          if (p.dashHitIds.has(e.id)) continue;
-          const dist = Math.hypot(e.x - p.x, e.y - p.y);
-          if (dist <= p.radius + e.radius + 18) {
-            p.dashHitIds.add(e.id);
-            if (p.attack === 'blades') {
-              this.spawnFlare(e.x, e.y, p.angle, 44, '#f0a69e', 'slash');
-              this.damageEnemy(
-                e,
-                Math.round(p.damage * p.duelistDashDamageMult),
-                false,
-                false,
-                undefined,
-                true
-              );
-              p.dashRechargeTimer = Math.min(
-                p.dashMaxCooldown,
-                p.dashRechargeTimer + p.duelistDashRefund + 0.02
-              );
-            } else if (e.voidMarkTimer > 0) {
-              // Void Stalker: dash through marked enemy = guaranteed crit burst!
-              this.detonateVoidMark(e);
-            }
-          }
-        }
-      }
+      COMBAT_STRATEGIES[p.attack].onDashTick?.(this.combatContext, dt);
 
       if (p.dashTimer <= 0) {
         p.dashHitIds.clear();
@@ -1289,7 +1276,7 @@ export class GameEngine {
       if (echo.timer < 0.45 && Math.random() < dt * 28) {
         const a = Math.random() * Math.PI * 2;
         const r = echo.radius * (0.45 + Math.random() * 0.45);
-        this.particles.push({
+        this.vfx.spawnParticle({
           x: echo.x + Math.cos(a) * r,
           y: echo.y + Math.sin(a) * r,
           vx: -Math.cos(a) * 190,
@@ -1341,43 +1328,31 @@ export class GameEngine {
 
       if (echo.timer <= 0 && !echo.detonated) {
         echo.detonated = true;
-        this.detonateEcho(echo);
         this.echos.splice(i, 1);
+        this.detonateEcho(echo, 1);
       }
     }
   }
 
-  private detonateEcho(echo: EchoClone): void {
-    this.spawnShockwave(echo.x, echo.y, echo.radius, COLORS.echoRing, 5);
-    this.spawnShockwave(echo.x, echo.y, echo.radius * 0.72, COLORS.echoCore, 2.5);
-    this.spawnBurst(echo.x, echo.y, COLORS.echoRing, 18, 280);
+  private detonateEcho(echo: EchoClone, chainCount: number): void {
+    const isChain = chainCount > 1 || Boolean(echo.chainBonus);
+    const blastRadius = isChain ? Math.round(echo.radius * 1.25) : echo.radius;
+    const blastDamage = isChain ? Math.round(echo.damage * 1.5) : echo.damage;
+
+    this.spawnShockwave(echo.x, echo.y, blastRadius, isChain ? '#f5d47a' : COLORS.echoRing, isChain ? 6 : 5);
+    this.spawnShockwave(echo.x, echo.y, blastRadius * 0.72, COLORS.echoCore, 2.5);
+    this.spawnBurst(echo.x, echo.y, isChain ? '#f5d47a' : COLORS.echoRing, isChain ? 24 : 18, 290);
     this.spawnBurst(echo.x, echo.y, COLORS.echoCore, 10, 210);
-    this.addShake(9);
+    this.addShake(isChain ? 12 : 9);
     this.sound.playEchoBlast();
 
-    // Caster Echo Resonance: Echo explosion spawns elemental fire pool or deep freeze!
-    if (this.player.casterEchoZone > 0) {
-      const p = this.player;
-      if (p.attack === 'fireball') {
-        this.hazards.spawnFirePool(
-          echo.x,
-          echo.y,
-          Math.max(66, echo.radius * 0.68),
-          Math.round(p.damage * 0.52 * p.elementalDmgMult),
-          3.4 + p.casterEchoZone * 0.8
-        );
-      } else if (p.attack === 'flask') {
-        for (const e of this.enemies) {
-          if (Math.hypot(e.x - echo.x, e.y - echo.y) <= echo.radius * 1.15 + e.radius) {
-            e.slowTimer = Math.max(e.slowTimer, 2.8);
-            if (e.kind !== 'boss' && e.kind !== 'miniboss') {
-              e.freezeTimer = Math.max(e.freezeTimer, p.frostFreezeDuration);
-            }
-          }
-        }
-        this.spawnFlare(echo.x, echo.y, 0, echo.radius * 1.1, '#9ce2ff', 'frost');
-      }
-    }
+    // Strategy hook for class-specific Echo resonance (Pyro pool / Frost freeze)
+    COMBAT_STRATEGIES[this.player.attack].onEchoBurst?.(
+      this.combatContext,
+      echo.x,
+      echo.y,
+      blastRadius
+    );
 
     // Evolution synergy: Echo detonation shoots an 8-bolt radial nova!
     if (this.player.echoNovaOnDetonate) {
@@ -1397,10 +1372,11 @@ export class GameEngine {
     let killsFromEcho = 0;
     for (let i = this.enemies.length - 1; i >= 0; i--) {
       const e = this.enemies[i];
+      if (!e) continue;
       const dx = e.x - echo.x;
       const dy = e.y - echo.y;
       const dist = Math.hypot(dx, dy);
-      if (dist <= echo.radius + e.radius) {
+      if (dist <= blastRadius + e.radius) {
         const knock = dist > 0.01 ? 1 / dist : 0;
         const knockForce = e.kind === 'boss' || e.kind === 'miniboss' ? 45 : 220;
         e.vx += dx * knock * knockForce;
@@ -1411,15 +1387,40 @@ export class GameEngine {
         if (this.player.slowOnHit > 0) e.slowTimer = Math.max(e.slowTimer, this.player.slowOnHit);
         if (this.player.burnOnHit > 0) e.burnTimer = Math.max(e.burnTimer, this.player.burnOnHit);
 
-        const killed = this.damageEnemy(e, echo.damage, true, false);
+        const killed = this.damageEnemy(e, blastDamage, true, isChain);
         if (killed) killsFromEcho += 1;
       }
     }
 
-    this.crates.damageInRadius(echo.x, echo.y, echo.radius, echo.damage);
-    this.clearEnemyBullets(echo.x, echo.y, echo.radius);
+    this.crates.damageInRadius(echo.x, echo.y, blastRadius, blastDamage);
+    this.clearEnemyBullets(echo.x, echo.y, blastRadius);
 
-    if (killsFromEcho >= 4) {
+    // ECHO CHAIN REACTION: trigger any nearby living Echo with +50% damage & +25% radius!
+    const triggered: EchoClone[] = [];
+    for (let i = this.echos.length - 1; i >= 0; i--) {
+      const other = this.echos[i];
+      if (!other || other.detonated) continue;
+      const linkDist = blastRadius + other.radius * 0.45;
+      if (Math.hypot(other.x - echo.x, other.y - echo.y) <= linkDist) {
+        other.detonated = true;
+        other.chainBonus = true;
+        this.echos.splice(i, 1);
+        triggered.push(other);
+      }
+    }
+    if (triggered.length > 0) {
+      this.spawnFloatingText(
+        echo.x,
+        echo.y - 38,
+        `COMBO ECHO ×${chainCount + triggered.length}!`,
+        '#ffe28a',
+        18
+      );
+      this.hitstopTimer = 0.04;
+      for (const other of triggered) {
+        this.detonateEcho(other, chainCount + 1);
+      }
+    } else if (killsFromEcho >= 4) {
       this.hitstopTimer = 0.035;
       this.spawnFloatingText(
         echo.x,
@@ -1431,102 +1432,18 @@ export class GameEngine {
     }
   }
 
-  private updateWaveDirector(dt: number): void {
-    const map = this.getCurrentMap();
-    const newWave = Math.min(99, 1 + Math.floor(this.time / 45));
-    if (newWave > this.wave) {
-      this.wave = newWave;
-      if (newWave < 7 && !this.banner) {
-        this.banner = {
-          text: `WAVE ${newWave}`,
-          subtext: this.getWaveSubtitle(newWave),
-          color: newWave >= 5 ? '#d96f66' : map.accent,
-          life: 2.3,
-        };
-      }
-    }
-
-    if (!this.miniBossSpawned && this.time >= MINIBOSS_TIME_SECONDS) {
-      this.miniBossSpawned = true;
-      this.spawnBoss('miniboss', map.bossNames.mini);
-    }
-
-    if (!this.finalBossSpawned && this.time >= FINAL_BOSS_TIME_SECONDS) {
-      this.finalBossSpawned = true;
-      this.spawnBoss('boss', map.bossNames.final);
-    }
-
-    if (this.endless && this.time >= this.nextEndlessBossTime) {
-      this.nextEndlessBossTime += 110;
-      const hasBoss = this.enemies.some(
-        (e) => e.kind === 'boss' || e.kind === 'miniboss'
-      );
-      if (!hasBoss) {
-        this.spawnBoss('boss', `${map.bossNames.final} MK-${Math.floor(this.wave - 4)}`);
-      }
-    }
-
-    const interval = Math.max(0.28, 1.38 - this.time * 0.0033);
-    this.spawnTimer -= dt;
-    if (this.spawnTimer <= 0 && this.enemies.length < MAX_ENEMIES) {
-      this.spawnTimer = interval;
-      const packSize = this.time < 60 ? 1 : this.time < 180 ? 2 : 3;
-      for (let i = 0; i < packSize; i++) {
-        if (this.enemies.length >= MAX_ENEMIES) break;
-        this.spawnEnemy(this.pickEnemyKind());
-      }
-    }
-
-    if (this.time >= 40) {
-      this.swarmTimer -= dt;
-      if (this.swarmTimer <= 0 && this.enemies.length < MAX_ENEMIES - 6) {
-        this.swarmTimer = Math.max(11, 20 - this.wave * 1.2);
-        const count = Math.min(9, 4 + Math.floor(this.time / 70));
-        const angle = Math.random() * Math.PI * 2;
-        const dist = 540;
-        for (let i = 0; i < count; i++) {
-          const offsetAngle = angle + (Math.random() - 0.5) * 0.3;
-          const r = dist + Math.random() * 80;
-          this.spawnEnemyAt(
-            'swarm',
-            this.player.x + Math.cos(offsetAngle) * r,
-            this.player.y + Math.sin(offsetAngle) * r
-          );
-        }
-      }
-    }
-  }
-
-  private getWaveSubtitle(wave: number): string {
-    switch (wave) {
-      case 2:
-        return 'Bầy Swarm đang kéo tới';
-      case 3:
-        return 'Cẩn thận Bruiser giáp dày';
-      case 4:
-        return 'Shooter bắn đạn tầm xa — nấp sau cột đá!';
-      case 5:
-        return 'Áp lực tăng cao — tận dụng Echo & Kỹ năng [F]!';
-      case 6:
-        return 'Boss cuối sắp thức tỉnh...';
-      default:
-        return 'Sinh tồn hết mức có thể!';
-    }
-  }
-
-  private pickEnemyKind(): EnemyKind {
-    const r = Math.random();
-    if (this.time < 40) return 'chaser';
-    if (this.time < 90) return r < 0.65 ? 'chaser' : 'swarm';
-    if (this.time < 135) {
-      if (r < 0.5) return 'chaser';
-      if (r < 0.78) return 'swarm';
-      return 'bruiser';
-    }
-    if (r < 0.38) return 'chaser';
-    if (r < 0.62) return 'swarm';
-    if (r < 0.8) return 'bruiser';
-    return 'shooter';
+  private claimAltar(altar: AltarEvent): void {
+    const p = this.player;
+    this.bonusShardsEarned += 20;
+    p.hp = Math.min(p.maxHp, p.hp + 35);
+    if (p.maxShieldHp > 0) p.shieldHp = p.maxShieldHp;
+    this.overdriveCharge = Math.min(100, this.overdriveCharge + 40);
+    this.spawnShockwave(altar.x, altar.y, 260, '#f0cf88', 5.5);
+    this.spawnBurst(altar.x, altar.y, '#ffe28a', 26, 280);
+    this.spawnFloatingText(p.x, p.y - 44, '+20 ◈ · +35 HP · CẤP MỚI!', '#ffe28a', 17);
+    this.addShake(9);
+    this.sound.playVictory();
+    this.triggerLevelUp();
   }
 
   private spawnEnemy(kind: EnemyKind, forceDist?: number): void {
@@ -1656,6 +1573,7 @@ export class GameEngine {
 
   private updateEnemies(dt: number): void {
     const p = this.player;
+    this.enemyGrid.rebuild(this.enemies);
 
     for (let i = this.enemies.length - 1; i >= 0; i--) {
       const e = this.enemies[i];
@@ -1740,7 +1658,7 @@ export class GameEngine {
             e.telegraphTimer = 1;
             if (Math.random() < dt * 14) {
               const sa = Math.random() * Math.PI * 2;
-              this.particles.push({
+              this.vfx.spawnParticle({
                 x: e.x + Math.cos(sa) * 32,
                 y: e.y - 16 + Math.sin(sa) * 32,
                 vx: -Math.cos(sa) * 75,
@@ -1797,15 +1715,14 @@ export class GameEngine {
         }
       }
 
-      for (let j = i - 1; j >= Math.max(0, i - 10); j--) {
-        const other = this.enemies[j];
+      this.enemyGrid.forEachNearby(e.x, e.y, e.radius + 54, (other) => {
+        if (other.id <= e.id) return;
         const sdx = e.x - other.x;
         const sdy = e.y - other.y;
         const minDist = e.radius + other.radius;
         const dSq = sdx * sdx + sdy * sdy;
         if (dSq > 0 && dSq < minDist * minDist) {
           const d = Math.sqrt(dSq);
-          // Frozen enemies act as solid roadblocks pushing foes behind them!
           const eFrozen = e.freezeTimer > 0;
           const oFrozen = other.freezeTimer > 0;
           const push = (minDist - d) * (eFrozen || oFrozen ? 0.78 : 0.35);
@@ -1824,7 +1741,7 @@ export class GameEngine {
             other.y -= py;
           }
         }
-      }
+      });
 
       e.x += e.vx * dt;
       e.y += e.vy * dt;
@@ -1857,6 +1774,31 @@ export class GameEngine {
     const isFinal = e.kind === 'boss';
     e.angle = Math.atan2(ny, nx);
 
+    // Phase 2 transition at 50% HP
+    if (!e.enraged && e.hp <= e.maxHp * 0.5) {
+      e.enraged = true;
+      e.speed *= 1.18;
+      this.spawnShockwave(e.x, e.y, 260, '#ff6b5e', 6);
+      this.spawnBurst(e.x, e.y, '#ff9a66', 28, 320);
+      this.addShake(12);
+      this.sound.playBossSpawn();
+      this.banner = {
+        text: `${e.name ?? 'BOSS'} · PHA II!`,
+        subtext: 'Boss nổi giận — tăng tốc & triệu hồi trợ thủ!',
+        color: '#ff6b5e',
+        life: 2.8,
+      };
+      const minionCount = isFinal ? 4 : 2;
+      for (let m = 0; m < minionCount; m++) {
+        const a = (Math.PI * 2 * m) / minionCount;
+        this.spawnEnemyAt(
+          isFinal ? 'swarm' : 'chaser',
+          e.x + Math.cos(a) * 95,
+          e.y + Math.sin(a) * 95
+        );
+      }
+    }
+
     if (e.dashTimer > 0) {
       e.dashTimer -= dt;
       const lungeSpeed = isFinal ? 520 : 410;
@@ -1879,7 +1821,7 @@ export class GameEngine {
       if (Math.random() < dt * 22) {
         const a = Math.random() * Math.PI * 2;
         const r = e.radius + 42;
-        this.particles.push({
+        this.vfx.spawnParticle({
           x: e.x + Math.cos(a) * r,
           y: e.y + Math.sin(a) * r,
           vx: -Math.cos(a) * 140,
@@ -1895,15 +1837,15 @@ export class GameEngine {
       if (e.telegraphTimer <= 0) {
         e.castTimer = 1;
         if (e.phase % 2 === 0) {
-          const count = isFinal ? 14 : 9;
-          const base = Math.atan2(ny, nx);
+          const count = (isFinal ? 14 : 9) + (e.enraged ? 4 : 0);
+          const base = Math.atan2(ny, nx) + (e.enraged ? e.phase * 0.28 : 0);
           for (let k = 0; k < count; k++) {
             const a = base + (Math.PI * 2 * k) / count;
-            this.fireEnemyBullet(e.x, e.y, a, isFinal ? 250 : 210, 15, 8.5);
+            this.fireEnemyBullet(e.x, e.y, a, (isFinal ? 250 : 210) + (e.enraged ? 35 : 0), 15, 8.5);
           }
           e.squashX = 1.24;
           e.squashY = 0.82;
-          this.spawnShockwave(e.x, e.y, 120, ENEMY_ARCHETYPES[e.kind].color, 3.5);
+          this.spawnShockwave(e.x, e.y, e.enraged ? 155 : 120, e.enraged ? '#ff6b5e' : ENEMY_ARCHETYPES[e.kind].color, 3.5);
         } else {
           e.dashDirX = nx;
           e.dashDirY = ny;
@@ -1912,7 +1854,7 @@ export class GameEngine {
           this.addShake(5);
         }
         e.phase += 1;
-        e.attackTimer = isFinal ? 2.1 : 2.7;
+        e.attackTimer = (isFinal ? 2.1 : 2.7) * (e.enraged ? 0.72 : 1);
       }
       return;
     }
@@ -2001,47 +1943,8 @@ export class GameEngine {
         }
         if (blocked) continue;
 
-        // Gilded Warden frontal shield blocks & reflects enemy bullets!
-        if (p.attack === 'hammer' && p.dashTimer <= 0) {
-          const dx = proj.x - p.x;
-          const dy = proj.y - p.y;
-          const d = Math.hypot(dx, dy);
-          if (d <= p.radius + 32 + proj.radius && d > 8) {
-            const dot = (dx * Math.cos(p.angle) + dy * Math.sin(p.angle)) / d;
-            if (dot >= p.wardenShieldArcCos) {
-              proj.fromEnemy = false;
-              proj.vx = -proj.vx * 1.45;
-              proj.vy = -proj.vy * 1.45;
-              proj.damage = Math.max(24, Math.round(p.damage * p.wardenReflectMult));
-              proj.color = '#ffe28a';
-              proj.life = 1.6;
-              proj.armorPiercing = true;
-              proj.hitIds.clear();
-              if (p.wardenAegisHeal) {
-                p.hp = Math.min(p.maxHp, p.hp + 4);
-              }
-              this.spawnBurst(proj.x, proj.y, '#ffe28a', 7, 150);
-              this.spawnShockwave(proj.x, proj.y, 40, '#e0b35a', 2.4);
-              this.sound.playPickup();
-              if (!p.hammerCharged) {
-                p.shieldBlocks += 1;
-                if (p.shieldBlocks >= p.wardenBlocksNeeded) {
-                  p.hammerCharged = true;
-                  this.spawnFloatingText(p.x, p.y - 36, 'CHÙY ĐẦY LỰC!', '#ffe28a', 15);
-                  this.sound.playOverdrive();
-                } else {
-                  this.spawnFloatingText(
-                    p.x,
-                    p.y - 28,
-                    `CHẶN ${p.shieldBlocks}/${p.wardenBlocksNeeded}`,
-                    '#f0d08a',
-                    12
-                  );
-                }
-              }
-              continue;
-            }
-          }
+        if (COMBAT_STRATEGIES[p.attack].onEnemyBulletBlock?.(this.combatContext, proj)) {
+          continue;
         }
 
         if (Math.hypot(proj.x - p.x, proj.y - p.y) < proj.radius + p.radius - 2) {
@@ -2285,37 +2188,8 @@ export class GameEngine {
 
     this.spawnBurst(e.x, e.y, color, isBoss ? 34 : 9, isBoss ? 320 : 180);
 
-    // Ember Pyromancer: burning enemies explode & spread fire on death (deferred for safe loop mutation)
-    if (e.burnTimer > 0 && this.player.attack === 'fireball') {
-      const spreadR = 92 * this.player.pyroSpreadRadiusMult;
-      this.spawnShockwave(e.x, e.y, spreadR, '#ff9a44', 2.4);
-      const spreadDmg = Math.max(
-        8,
-        Math.round(
-          this.player.damage *
-            0.55 *
-            this.player.pyroBurnDamageMult *
-            this.player.elementalDmgMult
-        )
-      );
-      for (const other of this.enemies) {
-        if (Math.hypot(other.x - e.x, other.y - e.y) <= spreadR + other.radius) {
-          this.deferredHits.push({
-            enemy: other,
-            damage: spreadDmg,
-            fromEcho: false,
-            isCrit: false,
-            color: '#ffaa55',
-            armorPiercing: true,
-            burnDuration: 2.4,
-          });
-        }
-      }
-    }
-    if (this.corpses.length >= MAX_CORPSES) {
-      this.corpses.shift();
-    }
-    this.corpses.push({
+    COMBAT_STRATEGIES[this.player.attack].onEnemyKilled?.(this.combatContext, e);
+    this.vfx.spawnCorpse({
       kind: e.kind,
       x: e.x,
       y: e.y,
@@ -2691,17 +2565,7 @@ export class GameEngine {
     color: string,
     lineWidth: number
   ): void {
-    if (this.shockwaves.length >= MAX_SHOCKWAVES) this.shockwaves.shift();
-    this.shockwaves.push({
-      x,
-      y,
-      radius: 10,
-      maxRadius,
-      life: 0.42,
-      maxLife: 0.42,
-      color,
-      lineWidth,
-    });
+    this.vfx.spawnShockwave(x, y, maxRadius, color, lineWidth);
   }
 
   private spawnBurst(
@@ -2711,30 +2575,7 @@ export class GameEngine {
     count: number,
     speed: number
   ): void {
-    const shapes: Array<'circle' | 'square' | 'shard'> = [
-      'circle',
-      'square',
-      'shard',
-    ];
-    const total = Math.ceil(count * this.renderer.particleDensity);
-    for (let i = 0; i < total; i++) {
-      if (this.particles.length >= MAX_PARTICLES) this.particles.shift();
-      const a = Math.random() * Math.PI * 2;
-      const spd = speed * (0.35 + Math.random() * 0.75);
-      const maxLife = 0.28 + Math.random() * 0.34;
-      this.particles.push({
-        x,
-        y,
-        vx: Math.cos(a) * spd,
-        vy: Math.sin(a) * spd,
-        size: 2.5 + Math.random() * 4,
-        life: maxLife,
-        maxLife,
-        color,
-        drag: 4.5,
-        shape: shapes[i % shapes.length],
-      });
-    }
+    this.vfx.spawnBurst(x, y, color, count, speed);
   }
 
   private spawnFloatingText(
@@ -2744,37 +2585,11 @@ export class GameEngine {
     color: string,
     size: number
   ): void {
-    if (this.floatingTexts.length >= MAX_FLOATING_TEXTS) this.floatingTexts.shift();
-    this.floatingTexts.push({
-      x,
-      y,
-      vy: -52,
-      text,
-      life: 0.65,
-      maxLife: 0.65,
-      color,
-      size,
-    });
+    this.vfx.spawnFloatingText(x, y, text, color, size);
   }
 
   private spawnDust(x: number, y: number, count: number, color: string): void {
-    const total = Math.ceil(count * this.renderer.particleDensity);
-    for (let i = 0; i < total; i++) {
-      if (this.particles.length >= MAX_PARTICLES) this.particles.shift();
-      const maxLife = 0.32 + Math.random() * 0.24;
-      this.particles.push({
-        x: x + (Math.random() - 0.5) * 14,
-        y: y + (Math.random() - 0.5) * 6,
-        vx: (Math.random() - 0.5) * 32,
-        vy: -10 - Math.random() * 20,
-        size: 3.5 + Math.random() * 4.5,
-        life: maxLife,
-        maxLife,
-        color,
-        drag: 3.2,
-        shape: 'circle',
-      });
-    }
+    this.vfx.spawnDust(x, y, count, color);
   }
 
   private spawnFlare(
@@ -2785,73 +2600,7 @@ export class GameEngine {
     color: string,
     kind: AttackFlare['kind']
   ): void {
-    if (this.flares.length >= MAX_FLARES) this.flares.shift();
-    const maxLife =
-      kind === 'frost'
-        ? 0.45
-        : kind === 'slam' || kind === 'mark'
-          ? 0.28
-          : kind === 'slash'
-            ? 0.22
-            : kind === 'stomp'
-              ? 0.28
-              : 0.12;
-    this.flares.push({ x, y, angle, radius, life: maxLife, maxLife, color, kind });
-  }
-
-  private updateCorpses(dt: number): void {
-    for (let i = this.corpses.length - 1; i >= 0; i--) {
-      const c = this.corpses[i];
-      c.life -= dt;
-      c.x += c.vx * dt;
-      c.y += c.vy * dt;
-      const damp = Math.exp(-5.5 * dt);
-      c.vx *= damp;
-      c.vy *= damp;
-      c.angle += c.spinDir * dt * 2.8;
-      if (c.life <= 0) this.corpses.splice(i, 1);
-    }
-  }
-
-  private updateFlares(dt: number): void {
-    for (let i = this.flares.length - 1; i >= 0; i--) {
-      this.flares[i].life -= dt;
-      if (this.flares[i].life <= 0) this.flares.splice(i, 1);
-    }
-  }
-
-  private updateShockwaves(dt: number): void {
-    for (let i = this.shockwaves.length - 1; i >= 0; i--) {
-      const s = this.shockwaves[i];
-      s.life -= dt;
-      const t = 1 - Math.max(0, s.life / s.maxLife);
-      const eased = 1 - Math.pow(1 - t, 3);
-      s.radius = 10 + (s.maxRadius - 10) * eased;
-      if (s.life <= 0) this.shockwaves.splice(i, 1);
-    }
-  }
-
-  private updateParticles(dt: number): void {
-    for (let i = this.particles.length - 1; i >= 0; i--) {
-      const pt = this.particles[i];
-      pt.life -= dt;
-      pt.x += pt.vx * dt;
-      pt.y += pt.vy * dt;
-      const damp = Math.exp(-pt.drag * dt);
-      pt.vx *= damp;
-      pt.vy *= damp;
-      if (pt.life <= 0) this.particles.splice(i, 1);
-    }
-  }
-
-  private updateFloatingTexts(dt: number): void {
-    for (let i = this.floatingTexts.length - 1; i >= 0; i--) {
-      const ft = this.floatingTexts[i];
-      ft.life -= dt;
-      ft.y += ft.vy * dt;
-      ft.vy *= Math.exp(-3.2 * dt);
-      if (ft.life <= 0) this.floatingTexts.splice(i, 1);
-    }
+    this.vfx.spawnFlare(x, y, angle, radius, color, kind);
   }
 
   private getActiveBoss(): BossHudInfo | null {
@@ -2865,6 +2614,7 @@ export class GameEngine {
       hp: Math.max(0, Math.round(boss.hp)),
       maxHp: boss.maxHp,
       isFinal: boss.kind === 'boss',
+      enraged: boss.enraged,
     };
   }
 
@@ -2891,9 +2641,11 @@ export class GameEngine {
       time: this.time,
       targetTime: TARGET_SURVIVAL_SECONDS,
       endless: this.endless,
+      runMode: this.runMode,
+      dailySeed: this.dailySeed,
       score: this.score,
       kills: this.kills,
-      wave: this.wave,
+      wave: this.waveDirector.wave,
       dashCharges: p.dashCharges,
       dashMaxCharges: p.dashMaxCharges,
       dashRechargeProgress: rechargeProgress,
@@ -2977,15 +2729,16 @@ export class GameEngine {
       echos: this.echos,
       hazards: this.hazards.items,
       crates: this.crates.items,
-      shockwaves: this.shockwaves,
+      altar: this.altars.active,
+      shockwaves: this.vfx.shockwaves,
       projectiles: this.projectiles,
       enemies: this.enemies,
       xpOrbs: this.xpOrbs,
       pickups: this.pickups,
-      particles: this.particles,
-      corpses: this.corpses,
-      flares: this.flares,
-      floatingTexts: this.floatingTexts,
+      particles: this.vfx.particles,
+      corpses: this.vfx.corpses,
+      flares: this.vfx.flares,
+      floatingTexts: this.vfx.floatingTexts,
       aimMode: this.save.aimMode,
       mouseWorldX: this.input.mouseX + this.cameraX - this.viewWidth / 2,
       mouseWorldY: this.input.mouseY + this.cameraY - this.viewHeight / 2,

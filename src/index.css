@@ -2157,3 +2157,27 @@ kbd {
   background: linear-gradient(90deg, #6bb6e8, #d4f4ff);
   pointer-events: none;
 }
+
+.title-cta-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: 12px;
+}
+
+.open-cta--daily {
+  background: rgba(24, 28, 36, 0.72);
+  border: 1px solid rgba(216, 178, 108, 0.42);
+  color: var(--brass-light);
+  padding: 12px 18px;
+}
+
+.open-cta--daily:hover {
+  background: rgba(216, 178, 108, 0.14);
+  border-color: var(--brass-light);
+}
+
+.open-cta--daily small {
+  font-size: 11px;
+  color: var(--muted);
+}

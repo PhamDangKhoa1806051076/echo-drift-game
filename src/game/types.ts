@@ -13,6 +13,8 @@ export type GamePhase =
 
 export type AimMode = 'auto' | 'mouse';
 
+export type GameRunMode = 'standard' | 'daily';
+
 export type QualityLevel = 'high' | 'medium' | 'low';
 
 export interface GameSettings {
@@ -84,6 +86,17 @@ export interface Crate {
   hitFlash: number;
   shakeTimer: number;
   variant: 0 | 1;
+}
+
+export interface AltarEvent {
+  id: number;
+  x: number;
+  y: number;
+  radius: number;
+  progress: number; // 0..1
+  holdSeconds: number;
+  life: number;
+  maxLife: number;
 }
 
 export type EnemyKind =
@@ -348,6 +361,7 @@ export interface EchoClone {
   taunt?: boolean;
   icePillar?: boolean;
   swapUsed?: boolean;
+  chainBonus?: boolean;
 }
 
 export interface Shockwave {
@@ -412,6 +426,7 @@ export interface Enemy {
   dashDirX: number;
   dashDirY: number;
   phase: number;
+  enraged?: boolean;
   name?: string;
   // Animation polish
   spawnAge: number;
@@ -547,6 +562,7 @@ export interface BossHudInfo {
   hp: number;
   maxHp: number;
   isFinal: boolean;
+  enraged?: boolean;
 }
 
 export interface BannerAlert {
@@ -570,6 +586,8 @@ export interface GameSnapshot extends GameSettings {
   time: number;
   targetTime: number;
   endless: boolean;
+  runMode: GameRunMode;
+  dailySeed: number;
   score: number;
   kills: number;
   wave: number;

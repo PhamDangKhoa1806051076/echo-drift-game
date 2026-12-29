@@ -21,6 +21,7 @@ import {
 import type { RenderState } from './engine';
 import { HERO_CLASS_MAP } from './meta';
 import type {
+  AltarEvent,
   AttackFlare,
   Corpse,
   CourtyardPillar,
@@ -487,6 +488,8 @@ export class GameRenderer {
 
     // Rings, hazards and shadows lie flat on the floor, underneath every character
     this.drawHazards(state);
+    if (state.altar) this.drawAltar(state.altar);
+    this.drawEchoLinks(state.echos);
     for (const echo of state.echos) this.drawEchoGroundRing(echo);
     for (const fl of state.flares) {
       if (fl.kind === 'stomp' || fl.kind === 'frost') this.drawFlare(fl);
@@ -804,6 +807,84 @@ export class GameRenderer {
     ctx.globalAlpha = 1;
   }
 
+  private drawAltar(altar: AltarEvent): void {
+    if (!this.inView(altar.x, altar.y, altar.radius + 48)) return;
+    const { ctx } = this;
+    const t = this.animTime;
+    const pulse = 0.9 + Math.sin(t * 4.5) * 0.1;
+
+    // Warm golden ambient glow on floor
+    ctx.globalAlpha = 0.55 + altar.progress * 0.35;
+    ctx.drawImage(
+      this.brazierGlow,
+      altar.x - altar.radius * 1.45,
+      altar.y - altar.radius * 1.05,
+      altar.radius * 2.9,
+      altar.radius * 2.1
+    );
+
+    // Outer dashed rune boundary
+    ctx.globalAlpha = 0.92;
+    ctx.strokeStyle = altar.progress > 0 ? '#ffe28a' : '#d8a955';
+    ctx.lineWidth = altar.progress > 0 ? 3 : 2.2;
+    ctx.setLineDash([12, 8]);
+    ctx.beginPath();
+    ctx.arc(altar.x, altar.y, altar.radius * pulse, 0, TAU);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Claim progress fill arc
+    if (altar.progress > 0) {
+      ctx.fillStyle = 'rgba(240, 207, 136, 0.14)';
+      ctx.beginPath();
+      ctx.arc(altar.x, altar.y, altar.radius * altar.progress, 0, TAU);
+      ctx.fill();
+
+      ctx.strokeStyle = '#fff0b8';
+      ctx.lineWidth = 4.5;
+      ctx.beginPath();
+      ctx.arc(
+        altar.x,
+        altar.y,
+        altar.radius + 6,
+        -Math.PI / 2,
+        -Math.PI / 2 + TAU * altar.progress
+      );
+      ctx.stroke();
+    }
+
+    const label = this.text(
+      altar.progress > 0
+        ? `BỆ HUYẾT ẤN ${Math.round(altar.progress * 100)}%`
+        : 'BỆ HUYẾT ẤN',
+      '#f5d47a',
+      11.5
+    );
+    ctx.drawImage(label.image, altar.x - label.w / 2, altar.y - altar.radius - 26, label.w, label.h);
+    ctx.globalAlpha = 1;
+  }
+
+  private drawEchoLinks(echos: EchoClone[]): void {
+    if (echos.length < 2) return;
+    const { ctx } = this;
+    ctx.strokeStyle = 'rgba(245, 212, 122, 0.65)';
+    ctx.lineWidth = 2.4;
+    ctx.setLineDash([8, 6]);
+    for (let i = 0; i < echos.length; i++) {
+      const a = echos[i];
+      for (let j = i + 1; j < echos.length; j++) {
+        const b = echos[j];
+        if (Math.hypot(a.x - b.x, a.y - b.y) <= a.radius + b.radius * 0.45) {
+          ctx.beginPath();
+          ctx.moveTo(a.x, a.y);
+          ctx.lineTo(b.x, b.y);
+          ctx.stroke();
+        }
+      }
+    }
+    ctx.setLineDash([]);
+  }
+
   private drawEchoGroundRing(echo: EchoClone): void {
     if (!this.inView(echo.x, echo.y, echo.radius + 4)) return;
     const { ctx } = this;
@@ -1107,14 +1188,20 @@ export class GameRenderer {
     );
     ctx.globalAlpha = 1;
 
-    // Boss antique-gold ground aura ring
+    // Boss antique-gold / enraged crimson ground aura ring
     if (isBoss || isMini) {
       this.drawGroundRing(
         e.x,
         e.y + 8,
-        e.radius * (1.14 + Math.sin(this.animTime * 3.5) * 0.04),
-        isBoss ? 'rgba(201, 68, 68, 0.58)' : 'rgba(217, 146, 66, 0.55)',
-        3.5
+        e.radius *
+          ((e.enraged ? 1.32 : 1.14) +
+            Math.sin(this.animTime * (e.enraged ? 8.5 : 3.5)) * 0.05),
+        e.enraged
+          ? 'rgba(255, 88, 72, 0.85)'
+          : isBoss
+            ? 'rgba(201, 68, 68, 0.58)'
+            : 'rgba(217, 146, 66, 0.55)',
+        e.enraged ? 5 : 3.5
       );
     }
 

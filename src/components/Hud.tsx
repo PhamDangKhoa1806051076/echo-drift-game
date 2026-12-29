@@ -75,7 +75,11 @@ export function Hud({
       <div className="hud-center">
         <div className="hud-timer-open">
           <span className="wave-chip">
-            {snapshot.endless ? 'ENDLESS' : `WAVE ${snapshot.wave}`}
+            {snapshot.endless
+              ? 'ENDLESS'
+              : snapshot.runMode === 'daily'
+                ? `DAILY · W${snapshot.wave}`
+                : `WAVE ${snapshot.wave}`}
           </span>
           <span className="timer-value">
             {formatTime(snapshot.time)}
@@ -91,7 +95,10 @@ export function Hud({
         {snapshot.boss && (
           <div className="boss-bar-open">
             <div className="boss-bar-header">
-              <span>{snapshot.boss.name}</span>
+              <span>
+                {snapshot.boss.name}
+                {snapshot.boss.enraged ? ' · PHA II' : ''}
+              </span>
               <span className="mono">
                 {snapshot.boss.hp.toLocaleString()} /{' '}
                 {snapshot.boss.maxHp.toLocaleString()}

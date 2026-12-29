@@ -8,6 +8,7 @@ import { GearButton } from './GearButton';
 interface StartScreenProps {
   snapshot: GameSnapshot;
   onStart: () => void;
+  onStartDaily: () => void;
   onOpenHeroes: () => void;
   onOpenMaps: () => void;
   onOpenShrine: () => void;
@@ -18,6 +19,7 @@ interface StartScreenProps {
 export function StartScreen({
   snapshot,
   onStart,
+  onStartDaily,
   onOpenHeroes,
   onOpenMaps,
   onOpenShrine,
@@ -26,6 +28,11 @@ export function StartScreen({
 }: StartScreenProps) {
   const hero = HERO_CLASS_MAP[snapshot.selectedClass];
   const map = DUNGEON_MAP_BY_ID[snapshot.selectedMap];
+  const seedStr = String(snapshot.dailySeed);
+  const seedLabel =
+    seedStr.length === 8
+      ? `${seedStr.slice(0, 4)}-${seedStr.slice(4, 6)}-${seedStr.slice(6, 8)}`
+      : seedStr;
 
   return (
     <div className="open-screen open-screen--title">
@@ -55,10 +62,16 @@ export function StartScreen({
           </p>
 
           <div className="title-cta-stack">
-            <button className="open-cta open-cta--primary" onClick={onStart}>
-              <span>CHINH PHỤC NGAY</span>
-              <kbd>Enter</kbd>
-            </button>
+            <div className="title-cta-row">
+              <button className="open-cta open-cta--primary" onClick={onStart}>
+                <span>CHINH PHỤC NGAY</span>
+                <kbd>Enter</kbd>
+              </button>
+              <button className="open-cta open-cta--daily" onClick={onStartDaily}>
+                <span>THỬ THÁCH NGÀY</span>
+                <small className="mono">{seedLabel}</small>
+              </button>
+            </div>
 
             <nav className="title-nav-links">
               <button className="nav-link" onClick={onOpenHeroes}>
