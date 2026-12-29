@@ -20,8 +20,9 @@ Chọn một trong **6 nhân vật** (mỗi người một cơ chế đánh thư
 - **Bộ thẻ theo đúng nhân vật & hệ:** 9 thẻ chung + 2 Tiến Hóa chung + **24 thẻ riêng** (3 thẻ + 1 Tiến Hóa mỗi lớp) + **12 thẻ theo hệ** (*Cận chiến*, *Cơ động*, *Nguyên tố*, *Tầm xa*)
 - **Giáp cơ bản & Thùng gỗ phá được:** Mức giáp chuẩn `50` phân hóa theo lớp (`0–85`); đập thùng gỗ rơi ngẫu nhiên **XP**, **Bình Máu**, hoặc **Hộp Giáp** (`⛨`)
 - **3 hầm ngục & Đền Cổ Linh Hồn:** *Tàn Tích Tro Tàn*, *Hầm Mộ Băng Giá*, *Lò Rèn Cổ Đại*
-- **Echo Chain Reaction & Bệ Huyết Ấn:** 2 Bóng Echo nằm gần nhau sẽ nổ dây chuyền (`+50% ST`, `+25%` phạm vi); mỗi `90s` mở **Bệ Huyết Ấn** để giữ vòng nhận `+20 ◈`, hồi máu & lên cấp miễn phí
-- **Boss Đa Pha & Thử Thách Ngày (Daily Seed):** Boss nổi giận ở `<50% HP` (triệu hồi đệ, vòng xoáy dày); nút **THỬ THÁCH NGÀY** dùng seed UTC chung toàn cộng đồng (`createSeededRng`)
+- **Echo Chain Reaction, Bệ Huyết Ấn & Cổ Vật Lời Nguyền:** 2 Bóng Echo nằm gần nhau sẽ nổ dây chuyền (`+50% ST`, `+25%` phạm vi); mỗi `90s` mở **Bệ Huyết Ấn** để nhận `+20 ◈`, hồi máu & chọn 1 trong 6 **Cổ Vật** lợi/hại (hoặc bỏ qua lấy `+30 ◈`)
+- **Bẫy môi trường theo hầm ngục:** *Hầm Mộ Băng Giá* có vùng băng trơn/làm chậm quái; *Lò Rèn Cổ Đại* có hố lửa phun định kỳ có cảnh báo trước
+- **Boss Đa Pha & Thử Thách Ngày (Daily Seed):** Boss nổi giận ở `<50% HP`; chế độ **THỬ THÁCH NGÀY** dùng seed UTC chung cho cả wave, bệ tế, cổ vật lẫn bộ thẻ lên cấp, kèm tab xếp hạng **Ngày** (cần chạy migration `20261229_add_daily_seed_leaderboard.sql` trên Supabase)
 - **Tối ưu web:** Sprite nén **WebP**, font self-host (không phụ thuộc CDN ngoài), progressive image loading, `SpatialGrid` tách quái theo không gian, code-splitting `manualChunks` + `React.lazy`, lazy-load Supabase, `base: './'` sẵn sàng deploy Vercel / itch.io
 - **Thành tích & Bảng xếp hạng:** Lịch sử local (IndexedDB) + **Cloud Save & Leaderboard toàn cầu** (Supabase)
 
@@ -44,7 +45,8 @@ python scripts/optimize_assets.py
 - `src/game/` — Engine và hệ thống game thuần TypeScript:
   - `engine.ts`: Vòng lặp, state machine, điều phối hệ thống
   - `combatStrategies.ts`: Strategy Pattern (`COMBAT_STRATEGIES`) cho 6 vũ khí & kỹ năng `[F]`
-  - `crateSystem.ts` / `hazardSystem.ts`: Hệ thống thùng gỗ & vùng cháy / bẫy băng
+  - `crateSystem.ts` / `hazardSystem.ts` / `biomeHazards.ts`: Hệ thống thùng gỗ, vùng cháy/bẫy băng, và bẫy môi trường theo map
+  - `lootSystem.ts` / `relics.ts` / `altarSystem.ts` / `waveDirector.ts`: XP orb/pickup, 6 cổ vật lời nguyền, Bệ Huyết Ấn & điều phối wave
   - `playerFactory.ts`: Tạo nhân vật, va chạm cột, giới hạn sân, tính chí mạng
   - `assets.ts` / `renderer.ts`: Progressive loader, bake sprite offscreen, Canvas 2D renderer
   - `meta.ts` / `upgrades.ts` / `constants.ts`: Dữ liệu nhân vật, thẻ nâng cấp, bản đồ & quái

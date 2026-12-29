@@ -792,7 +792,8 @@ function meetsRequirements(
 export function rollUpgradeChoices(
   levels: Record<UpgradeId, number>,
   heroClass: HeroClassId,
-  count = 3
+  count = 3,
+  rng: () => number = Math.random
 ): UpgradeChoice[] {
   const pool = UPGRADES.filter((u) => {
     if (u.classes && !u.classes.includes(heroClass)) return false;
@@ -819,7 +820,7 @@ export function rollUpgradeChoices(
 
   while (picked.length < count && available.length > 0) {
     const total = available.reduce((sum, item) => sum + item.weight, 0);
-    let r = Math.random() * total;
+    let r = rng() * total;
     let pickIdx = 0;
     for (let i = 0; i < available.length; i++) {
       r -= available[i].weight;

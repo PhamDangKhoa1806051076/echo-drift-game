@@ -260,11 +260,13 @@ Nguồn: Soul Knight ([nhân vật](https://soul-knight.fandom.com/wiki/Characte
 - [ ] **Playtest cân bằng:** Kiểm chứng từng nhân vật vượt mốc `03:00` và `05:00`, tinh chỉnh sát thương nếu lớp nào quá mạnh/yếu.
 
 ### V3.5 / V4 — Ý Tưởng Khác Biệt Để Đưa Game Ra Thị Trường
-- [ ] **Phòng / Sự Kiện Hầm Ngục Động (Dynamic Dungeon Rooms):** Cứ mỗi 90s mở cổng *Bệ Tế Huyết Ấn* hoặc *Hòm Cổ Ngữ* ngay trong đấu trường (đứng giữ vòng `4s` để mở khóa Relic hiếm / Boss phụ).
-- [ ] **Di Vật & Lời Nguyền (Relics + Risk/Reward Curses):** Chọn thêm vật phẩm thụ động mang cả lợi lẫn hại (ví dụ *Chén Hắc Ám*: `+40% ST` nhưng quái chạy nhanh hơn `15%`).
-- [ ] **Đa Pha Boss (Multi-phase Bosses):** Khi Boss tụt dưới `50% HP`, đổi màu ánh sáng, triệu hồi đệ và tung chiêu *Xoáy Đồng Hồ Cát*.
-- [ ] **Bẫy Môi Trường Tương Tác:** Lưới lửa phun định kỳ ở *Sunken Forge*, vùng băng trơn/chậm ở *Frost Crypt*, bệ rune tăng tốc khi đi qua.
-- [ ] **Đánh Đòn Chuyển Chế Độ (Echo Chain Reaction):** Nếu 2 Bóng Echo nằm gần nhau khi 1 bóng nổ, kích nổ dây chuyền tăng gấp rưỡi sát thương (*Combo Echo* — điểm khác biệt cực độc đáo!).
+- [x] **Phòng / Sự Kiện Hầm Ngục Động (Dynamic Dungeon Rooms):** Cứ mỗi 90s mở *Bệ Huyết Ấn* (`AltarSystem`), giữ vòng `3.8s` để nhận `+20 ◈`, hồi máu, đầy giáp ảo & chọn **Cổ Vật Lời Nguyền**.
+- [x] **Di Vật & Lời Nguyền (Relics + Risk/Reward Curses — V4.2):** `src/game/relics.ts` + `RelicModal.tsx` với 6 cổ vật đánh đổi lợi/hại (*Chén Hắc Ám*, *Đồng Hồ Nứt*, *Ấn Phản Gió*, *Huy Hiệu Tham Lam*, *Khiên Đá Cổ*, *Lưỡi Đoạt Mệnh*), có nút bỏ qua lấy `+30 ◈`.
+- [x] **Đa Pha Boss (Multi-phase Bosses — V4.1):** Khi Boss tụt dưới `50% HP`, nổi giận Phase II (`+18%` tốc, triệu hồi đệ, vòng xoáy dày).
+- [x] **Bẫy Môi Trường Tương Tác (V4.2):** `src/game/biomeHazards.ts` — *Hầm Mộ Băng Giá* có vùng băng trơn (+15% tốc người chơi, làm chậm quái 25%); *Lò Rèn Cổ Đại* có hố lửa phun định kỳ có cảnh báo trước.
+- [x] **Đánh Đòn Chuyển Chế Độ (Echo Chain Reaction — V4.1):** Nếu 2 Bóng Echo nằm gần nhau khi 1 bóng nổ, kích nổ dây chuyền `+50% ST` & `+25%` phạm vi.
+- [x] **Thử Thách Ngày đồng bộ & Bảng xếp hạng Ngày (V4.2):** Seed định danh áp dụng luôn cho `rollUpgradeChoices(..., rng)`; migration additive `supabase/migrations/20261229_add_daily_seed_leaderboard.sql` + tab **Ngày** trong `RecordsScreen.tsx` (tự fallback an toàn nếu chưa chạy migration).
+- [x] **Tách `LootSystem` (V4.2):** `src/game/lootSystem.ts` quản lý XP orb (kèm gộp khi đạt `MAX_XP_ORBS`), pickup và bảng rơi đồ quái.
 - [ ] **Hỗ trợ Mobile / Cảm ứng**, **Đa ngôn ngữ (VI/EN)**, và **Deploy public (Vercel / itch.io HTML5)**.
 
 ---

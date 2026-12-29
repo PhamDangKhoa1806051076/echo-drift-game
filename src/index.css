@@ -2181,3 +2181,35 @@ kbd {
   font-size: 11px;
   color: var(--muted);
 }
+
+.relic-eyebrow {
+  color: #f0cf88;
+}
+
+.relic-card {
+  border-color: rgba(216, 178, 108, 0.36);
+}
+
+.relic-rarity {
+  color: #f0cf88;
+}
+
+.relic-tradeoff {
+  margin-top: auto;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.relic-upside {
+  color: #8ee0b5;
+}
+
+.relic-curse {
+  color: #f28b82;
+}

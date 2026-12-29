@@ -1,6 +1,7 @@
 import { AltarSystem } from './altarSystem';
 import type { GameImages } from './assets';
 import { SoundEngine } from './audio';
+import { BiomeHazardSystem } from './biomeHazards';
 import { COMBAT_STRATEGIES } from './combatStrategies';
 import type { HeroCombatContext, ProjectileExtras } from './combatStrategies';
 import {
@@ -14,7 +15,6 @@ import {
   FINAL_BOSS_TIME_SECONDS,
   MAX_DT,
   MAX_PROJECTILES,
-  MAX_XP_ORBS,
   MIN_FRAME_MS,
   MIN_FRAME_MS_30,
   OVERDRIVE_DURATION_SECONDS,
@@ -25,6 +25,7 @@ import { CrateSystem } from './crateSystem';
 import { saveRun } from './database';
 import { HazardSystem } from './hazardSystem';
 import { InputHandler } from './input';
+import { LootSystem } from './lootSystem';
 import {
   HERO_CLASS_MAP,
   META_UPGRADES,
@@ -39,6 +40,7 @@ import {
   resolvePillarCollision,
   rollPlayerDamage,
 } from './playerFactory';
+import { RELIC_MAP, createDefaultRunModifiers, rollRelicChoices } from './relics';
 import { GameRenderer } from './renderer';
 import { createSeededRng, getDailySeed } from './rng';
 import { SpatialGrid } from './spatialGrid';
@@ -48,6 +50,7 @@ import type {
   AltarEvent,
   AttackFlare,
   BannerAlert,
+  BiomeHazard,
   BossHudInfo,
   Corpse,
   Crate,
@@ -66,10 +69,12 @@ import type {
   MetaUpgradeId,
   Particle,
   Pickup,
-  PickupKind,
   Player,
   Projectile,
   QualityLevel,
+  RelicChoice,
+  RelicId,
+  RunModifiers,
   SaveData,
   Shockwave,
   UpgradeChoice,
@@ -98,6 +103,7 @@ export interface RenderState {
   player: Player;
   echos: EchoClone[];
   hazards: HazardZone[];
+  biomeHazards: BiomeHazard[];
   crates: Crate[];
   altar: AltarEvent | null;
   shockwaves: Shockwave[];
@@ -174,12 +180,12 @@ export class GameEngine {
   private player: Player;
   private echos: EchoClone[] = [];
   private hazards: HazardSystem;
+  private biomeHazards: BiomeHazardSystem;
   private crates: CrateSystem;
+  private loot: LootSystem;
   private combatContext: HeroCombatContext;
   private projectiles: Projectile[] = [];
   private enemies: Enemy[] = [];
-  private xpOrbs: XpOrb[] = [];
-  private pickups: Pickup[] = [];
   /** Queued AoE/thorns/spread hits flushed after entity loops exit to prevent splice re-entrancy. */
   private deferredHits: Array<{
     enemy: Enemy;
@@ -192,6 +198,9 @@ export class GameEngine {
   }> = [];
   private upgradeLevels: Record<UpgradeId, number> = createInitialUpgradeLevels();
   private upgradeChoices: UpgradeChoice[] = [];
+  private relicChoices: RelicChoice[] = [];
+  private ownedRelics: RelicId[] = [];
+  private runMods: RunModifiers = createDefaultRunModifiers();
   private banner: BannerAlert | null = null;
 
   constructor(
@@ -240,9 +249,35 @@ export class GameEngine {
     this.crates = new CrateSystem({
       nextId: () => this.nextEntityId++,
       spawnBurst: (x, y, color, count, speed) => this.spawnBurst(x, y, color, count, speed),
-      spawnXpOrb: (x, y, vx, vy, value) => this.spawnXpOrb(x, y, vx, vy, value),
-      spawnPickup: (x, y, kind) => this.spawnPickup(x, y, kind),
+      spawnXpOrb: (x, y, vx, vy, value) => this.loot.spawnXpOrb(x, y, vx, vy, value),
+      spawnPickup: (x, y, kind) => this.loot.spawnPickup(x, y, kind),
       playHit: (killed) => this.sound.playHit(killed),
+    });
+    this.loot = new LootSystem({
+      nextId: () => this.nextEntityId++,
+      getPlayer: () => this.player,
+      canLevelUp: () => this.phase === 'playing',
+      onScore: (points) => {
+        this.score += points;
+      },
+      onBonusShards: (amount) => {
+        this.bonusShardsEarned += amount;
+      },
+      onLevelUp: () => this.triggerLevelUp(),
+      spawnShockwave: (x, y, r, color, lw) => this.spawnShockwave(x, y, r, color, lw),
+      spawnFloatingText: (x, y, t, color, size) => this.spawnFloatingText(x, y, t, color, size),
+      playXp: () => this.sound.playXp(),
+      playPickup: () => this.sound.playPickup(),
+    });
+    this.biomeHazards = new BiomeHazardSystem({
+      nextId: () => this.nextEntityId++,
+      getPlayer: () => this.player,
+      getEnemies: () => this.enemies,
+      damageEnemy: (e, dmg, fromEcho, isCrit, color, pierce) =>
+        this.damageEnemy(e, dmg, fromEcho, isCrit, color, pierce),
+      damagePlayer: (amt, fx, fy) => this.damagePlayer(amt, fx, fy),
+      spawnShockwave: (x, y, r, color, lw) => this.spawnShockwave(x, y, r, color, lw),
+      spawnBurst: (x, y, color, count, speed) => this.spawnBurst(x, y, color, count, speed),
     });
     this.hazards = new HazardSystem({
       nextId: () => this.nextEntityId++,
@@ -329,6 +364,8 @@ export class GameEngine {
           this.setPaused(true);
         } else if (this.phase === 'paused') {
           this.setPaused(false);
+        } else if (this.phase === 'relic') {
+          this.skipRelic();
         } else if (
           this.phase === 'heroes' ||
           this.phase === 'maps' ||
@@ -355,6 +392,8 @@ export class GameEngine {
       onSelectUpgrade: (index: number) => {
         if (this.phase === 'levelup' && this.upgradeChoices[index]) {
           this.selectUpgrade(this.upgradeChoices[index].id);
+        } else if (this.phase === 'relic' && this.relicChoices[index]) {
+          this.selectRelic(this.relicChoices[index].id);
         }
       },
     });
@@ -435,15 +474,18 @@ export class GameEngine {
 
     this.echos = [];
     this.hazards.reset();
+    this.biomeHazards.reset();
     this.crates.reset();
     this.vfx.reset();
+    this.loot.reset();
     this.projectiles = [];
     this.enemies = [];
-    this.xpOrbs = [];
-    this.pickups = [];
     this.deferredHits = [];
     this.upgradeLevels = createInitialUpgradeLevels();
     this.upgradeChoices = [];
+    this.relicChoices = [];
+    this.ownedRelics = [];
+    this.runMods = createDefaultRunModifiers();
     this.banner = {
       text: mode === 'daily' ? `THỬ THÁCH NGÀY · ${this.dailySeed}` : map.name.toUpperCase(),
       subtext: `SPACE Dash · F ${HERO_CLASS_MAP[this.player.classId].skill.name} · E Overdrive`,
@@ -454,8 +496,9 @@ export class GameEngine {
     for (let i = 0; i < 4; i++) {
       this.spawnEnemy('chaser', 380 + i * 28);
     }
-    // Populate arena with breakable wooden loot crates
+    // Populate arena with breakable wooden loot crates & biome-specific floor hazards
     this.crates.populate(this.player, map.pillars, 12);
+    this.biomeHazards.populate(map, map.pillars, () => this.runRng());
 
     this.save.totalRuns += 1;
     persistSave(this.save);
@@ -484,14 +527,17 @@ export class GameEngine {
     this.sound.setBgmIntensity(false);
     this.echos = [];
     this.hazards.reset();
+    this.biomeHazards.reset();
     this.crates.reset();
     this.vfx.reset();
     this.altars.reset();
+    this.loot.reset();
     this.projectiles = [];
     this.enemies = [];
-    this.xpOrbs = [];
-    this.pickups = [];
     this.deferredHits = [];
+    this.relicChoices = [];
+    this.ownedRelics = [];
+    this.runMods = createDefaultRunModifiers();
     this.banner = null;
     this.combo = 0;
     this.comboTimer = 0;
@@ -675,11 +721,52 @@ export class GameEngine {
   public rerollUpgrades(): void {
     if (this.phase !== 'levelup' || this.rerollsLeft <= 0) return;
     this.rerollsLeft -= 1;
-    const next = rollUpgradeChoices(this.upgradeLevels, this.player.classId, 3);
+    const next = rollUpgradeChoices(
+      this.upgradeLevels,
+      this.player.classId,
+      3,
+      () => this.runRng()
+    );
     if (next.length > 0) {
       this.upgradeChoices = next;
     }
     this.sound.playDash();
+    this.emitSnapshot();
+  }
+
+  public selectRelic(id: RelicId): void {
+    if (this.phase !== 'relic') return;
+    const def = RELIC_MAP[id];
+    if (!def || this.ownedRelics.includes(id)) return;
+
+    def.apply(this.player, this.runMods);
+    this.ownedRelics.push(id);
+    this.relicChoices = [];
+    this.phase = 'playing';
+    this.sound.setBgmIntensity(true);
+    this.player.invulnTimer = Math.max(this.player.invulnTimer, 0.5);
+    this.spawnShockwave(this.player.x, this.player.y, 200, def.accent, 5);
+    this.spawnBurst(this.player.x, this.player.y, def.accent, 18, 250);
+    this.spawnFloatingText(
+      this.player.x,
+      this.player.y - 36,
+      `${def.title.toUpperCase()}!`,
+      def.accent,
+      17
+    );
+    this.sound.playOverdrive();
+    this.emitSnapshot();
+  }
+
+  public skipRelic(): void {
+    if (this.phase !== 'relic') return;
+    this.bonusShardsEarned += 30;
+    this.relicChoices = [];
+    this.phase = 'playing';
+    this.sound.setBgmIntensity(true);
+    this.player.invulnTimer = Math.max(this.player.invulnTimer, 0.4);
+    this.spawnFloatingText(this.player.x, this.player.y - 32, '+30 ◈ BỎ QUA CỔ VẬT', '#f0cf88', 15);
+    this.sound.playPickup();
     this.emitSnapshot();
   }
 
@@ -859,12 +946,13 @@ export class GameEngine {
     this.waveDirector.update(dt);
     this.updateEchos(dt);
     this.hazards.update(dt);
+    this.biomeHazards.update(dt);
     this.altars.update(dt);
     this.updateProjectiles(dt);
     this.updateEnemies(dt);
     this.flushDeferredHits();
-    this.updateXpOrbs(dt);
-    this.updatePickups(dt);
+    this.loot.updateXpOrbs(dt);
+    this.loot.updatePickups(dt);
     this.crates.update(dt, this.player, this.getCurrentMap().pillars);
     this.vfx.update(dt, true);
 
@@ -900,7 +988,8 @@ export class GameEngine {
   private updatePlayer(dt: number): void {
     const p = this.player;
     const isOverdrive = this.overdriveTimer > 0;
-    const speedMult = isOverdrive ? 1.18 : 1;
+    const speedMult =
+      (isOverdrive ? 1.18 : 1) * this.biomeHazards.getPlayerSpeedFactor(p);
     const rateMult = isOverdrive ? 1.32 : 1;
     const dmgMult = isOverdrive ? 1.18 : 1;
 
@@ -1440,10 +1529,20 @@ export class GameEngine {
     this.overdriveCharge = Math.min(100, this.overdriveCharge + 40);
     this.spawnShockwave(altar.x, altar.y, 260, '#f0cf88', 5.5);
     this.spawnBurst(altar.x, altar.y, '#ffe28a', 26, 280);
-    this.spawnFloatingText(p.x, p.y - 44, '+20 ◈ · +35 HP · CẤP MỚI!', '#ffe28a', 17);
     this.addShake(9);
     this.sound.playVictory();
-    this.triggerLevelUp();
+
+    const relics = rollRelicChoices(this.ownedRelics, () => this.runRng(), 3);
+    if (relics.length > 0) {
+      this.spawnFloatingText(p.x, p.y - 44, '+20 ◈ · +35 HP · CỔ VẬT!', '#ffe28a', 17);
+      this.relicChoices = relics;
+      this.phase = 'relic';
+      this.sound.setBgmIntensity(false);
+      this.emitSnapshot();
+    } else {
+      this.spawnFloatingText(p.x, p.y - 44, '+20 ◈ · +35 HP · CẤP MỚI!', '#ffe28a', 17);
+      this.triggerLevelUp();
+    }
   }
 
   private spawnEnemy(kind: EnemyKind, forceDist?: number): void {
@@ -1461,8 +1560,12 @@ export class GameEngine {
     const arch = ENEMY_ARCHETYPES[kind];
     const hpScale =
       map.enemyHpMult *
+      this.runMods.enemyHpMult *
       (1 + this.time * 0.0042 + (this.endless ? (this.time - 300) * 0.006 : 0));
-    const speedScale = map.enemySpeedMult * (1 + Math.min(0.45, this.time * 0.0012));
+    const speedScale =
+      map.enemySpeedMult *
+      this.runMods.enemySpeedMult *
+      (1 + Math.min(0.45, this.time * 0.0012));
     const x = Math.max(arch.radius + 20, Math.min(ARENA_WIDTH - arch.radius - 20, rawX));
     const y = Math.max(arch.radius + 20, Math.min(ARENA_HEIGHT - arch.radius - 20, rawY));
 
@@ -1478,7 +1581,7 @@ export class GameEngine {
       hp: Math.round(arch.hp * hpScale),
       maxHp: Math.round(arch.hp * hpScale),
       speed: arch.speed * speedScale,
-      damage: arch.damage,
+      damage: Math.round(arch.damage * this.runMods.enemyDmgMult),
       xpValue: arch.xpValue,
       scoreValue: arch.scoreValue,
       hitFlash: 0,
@@ -1515,6 +1618,7 @@ export class GameEngine {
     const y = Math.max(120, Math.min(ARENA_HEIGHT - 120, this.player.y + Math.sin(angle) * 440));
     const hpMult =
       map.enemyHpMult *
+      this.runMods.enemyHpMult *
       (kind === 'boss' && this.endless
         ? 1 + (this.time - FINAL_BOSS_TIME_SECONDS) * 0.0045
         : 1);
@@ -1531,8 +1635,8 @@ export class GameEngine {
       radius: arch.radius,
       hp: Math.round(arch.hp * hpMult),
       maxHp: Math.round(arch.hp * hpMult),
-      speed: arch.speed * map.enemySpeedMult,
-      damage: arch.damage,
+      speed: arch.speed * map.enemySpeedMult * this.runMods.enemySpeedMult,
+      damage: Math.round(arch.damage * this.runMods.enemyDmgMult),
       xpValue: arch.xpValue,
       scoreValue: arch.scoreValue,
       hitFlash: 0,
@@ -2209,100 +2313,12 @@ export class GameEngine {
       this.hitstopTimer = 0.06;
     }
 
-    const orbCount = isBoss ? 8 : 1;
-    const perOrb = Math.ceil(e.xpValue / orbCount);
-    for (let i = 0; i < orbCount; i++) {
-      const a = Math.random() * Math.PI * 2;
-      const push = isBoss ? 130 + Math.random() * 90 : 45;
-      this.spawnXpOrb(e.x, e.y, Math.cos(a) * push, Math.sin(a) * push, perOrb);
-    }
-
-    if (isBoss) {
-      this.spawnPickup(e.x + 28, e.y, 'heal');
-      this.spawnPickup(e.x - 28, e.y, 'magnet');
-      this.spawnPickup(e.x, e.y + 24, 'shards');
-    } else if (e.kind === 'bruiser' && Math.random() < 0.16) {
-      const roll = Math.random();
-      this.spawnPickup(
-        e.x,
-        e.y,
-        roll < 0.45 ? 'heal' : roll < 0.78 ? 'magnet' : 'shards'
-      );
-    } else if (e.kind === 'shooter' && Math.random() < 0.08) {
-      this.spawnPickup(e.x, e.y, Math.random() < 0.55 ? 'heal' : 'shards');
-    } else if (Math.random() < 0.015) {
-      this.spawnPickup(e.x, e.y, Math.random() < 0.6 ? 'heal' : 'magnet');
-    }
+    this.loot.dropFromEnemy(e);
 
     this.sound.playHit(true);
 
     if (e.kind === 'boss' && !this.endless) {
       this.triggerVictory();
-    }
-  }
-
-  private spawnPickup(x: number, y: number, kind: PickupKind): void {
-    if (this.pickups.length >= 10) return;
-    this.pickups.push({
-      id: this.nextEntityId++,
-      kind,
-      x: Math.max(40, Math.min(ARENA_WIDTH - 40, x)),
-      y: Math.max(40, Math.min(ARENA_HEIGHT - 40, y)),
-      radius: 13,
-      life: 24,
-      bobOffset: Math.random() * Math.PI * 2,
-    });
-  }
-
-  private updatePickups(dt: number): void {
-    const p = this.player;
-    for (let i = this.pickups.length - 1; i >= 0; i--) {
-      const pk = this.pickups[i];
-      pk.life -= dt;
-      pk.bobOffset += dt * 4.5;
-      if (pk.life <= 0) {
-        this.pickups.splice(i, 1);
-        continue;
-      }
-
-      const d = Math.hypot(p.x - pk.x, p.y - pk.y);
-      if (d < p.radius + pk.radius + 10) {
-        this.sound.playPickup();
-        if (pk.kind === 'heal') {
-          const healAmt = Math.min(p.maxHp - p.hp, 28);
-          p.hp = Math.min(p.maxHp, p.hp + 28);
-          this.spawnFloatingText(
-            p.x,
-            p.y - 28,
-            healAmt > 0 ? `+${Math.ceil(healAmt)} HP` : 'ĐẦY MÁU',
-            '#7cd49c',
-            15
-          );
-          this.spawnShockwave(pk.x, pk.y, 70, '#d96f66', 3);
-        } else if (pk.kind === 'magnet') {
-          for (const orb of this.xpOrbs) orb.magnetized = true;
-          this.spawnFloatingText(p.x, p.y - 28, 'HÚT TOÀN BỘ XP!', '#f0d08a', 15);
-          this.spawnShockwave(p.x, p.y, 260, '#e8b954', 3.5);
-        } else if (pk.kind === 'armor') {
-          const cap = Math.max(p.maxShieldHp, 30);
-          const gain = Math.min(cap - p.shieldHp, 30);
-          p.shieldHp = Math.min(cap, Math.max(p.shieldHp, 0) + 30);
-          p.shieldRegenDelay = 0;
-          this.spawnFloatingText(
-            p.x,
-            p.y - 28,
-            gain > 0 ? `+${Math.ceil(gain)} GIÁP` : 'ĐẦY GIÁP',
-            '#8ec5e8',
-            15
-          );
-          this.spawnShockwave(pk.x, pk.y, 75, '#8ec5e8', 3);
-        } else {
-          this.bonusShardsEarned += 15;
-          this.spawnFloatingText(p.x, p.y - 28, '+15 MẢNH HỒN', '#9ce2d5', 15);
-          this.spawnShockwave(pk.x, pk.y, 85, '#66c4b5', 3);
-        }
-        this.pickups.splice(i, 1);
-      }
     }
   }
 
@@ -2313,7 +2329,7 @@ export class GameEngine {
     // Apply armor mitigation & absorb with virtual shield first
     const mitigated = Math.max(1, Math.round(amount * (1 - p.armor)));
     let remaining = mitigated;
-    p.shieldRegenDelay = 7.0;
+    p.shieldRegenDelay = 7.0 + this.runMods.shieldRegenExtraDelay;
     if (p.shieldHp > 0) {
       const absorbed = Math.min(p.shieldHp, remaining);
       p.shieldHp -= absorbed;
@@ -2372,46 +2388,6 @@ export class GameEngine {
     }
   }
 
-  private updateXpOrbs(dt: number): void {
-    const p = this.player;
-    const magnetSq = p.magnetRange * p.magnetRange;
-
-    for (let i = this.xpOrbs.length - 1; i >= 0; i--) {
-      const orb = this.xpOrbs[i];
-      orb.bobOffset += dt * 4;
-      const dx = p.x - orb.x;
-      const dy = p.y - orb.y;
-      const dSq = dx * dx + dy * dy;
-
-      if (orb.magnetized || dSq < magnetSq) {
-        const d = Math.sqrt(dSq) || 1;
-        const pullSpeed = orb.magnetized
-          ? 760
-          : 480 + (1 - d / p.magnetRange) * 280;
-        orb.vx += ((dx / d) * pullSpeed - orb.vx) * 10 * dt;
-        orb.vy += ((dy / d) * pullSpeed - orb.vy) * 10 * dt;
-      } else {
-        orb.vx *= Math.exp(-5 * dt);
-        orb.vy *= Math.exp(-5 * dt);
-      }
-
-      orb.x += orb.vx * dt;
-      orb.y += orb.vy * dt;
-
-      if (dSq < (p.radius + orb.radius + 8) * (p.radius + orb.radius + 8)) {
-        const gain = Math.round(orb.value * p.xpMultiplier);
-        p.xp += gain;
-        this.score += Math.ceil(gain * 0.6);
-        this.xpOrbs.splice(i, 1);
-        this.sound.playXp();
-
-        if (p.xp >= p.xpToNext && this.phase === 'playing') {
-          this.triggerLevelUp();
-        }
-      }
-    }
-  }
-
   private triggerLevelUp(): void {
     const p = this.player;
     p.xp -= p.xpToNext;
@@ -2421,7 +2397,12 @@ export class GameEngine {
     this.spawnShockwave(p.x, p.y, 150, '#e8c984', 4);
     this.sound.playLevelUp();
 
-    const choices = rollUpgradeChoices(this.upgradeLevels, this.player.classId, 3);
+    const choices = rollUpgradeChoices(
+      this.upgradeLevels,
+      this.player.classId,
+      3,
+      () => this.runRng()
+    );
     if (choices.length === 0) {
       p.hp = Math.min(p.maxHp, p.hp + 30);
       this.score += 500;
@@ -2445,7 +2426,7 @@ export class GameEngine {
       this.bonusShardsEarned;
     const greedMult = 1 + (this.save.metaLevels.greed ?? 0) * 0.15;
     const mapMult = this.getCurrentMap().shardRewardMult;
-    return Math.max(5, Math.round(base * greedMult * mapMult));
+    return Math.max(5, Math.round(base * greedMult * mapMult * this.runMods.shardMult));
   }
 
   private triggerVictory(): void {
@@ -2496,43 +2477,14 @@ export class GameEngine {
       kills: this.kills,
       level: this.player.level,
       upgrades: { ...this.upgradeLevels },
+      mode: this.runMode,
+      seed: this.runMode === 'daily' ? this.dailySeed : undefined,
     });
   }
 
   private addShake(amount: number): void {
     if (!this.save.screenShake) return;
     this.shakeIntensity = Math.min(20, Math.max(this.shakeIntensity, amount));
-  }
-
-  private spawnXpOrb(
-    x: number,
-    y: number,
-    vx: number,
-    vy: number,
-    value: number
-  ): void {
-    // Merge into an existing un-magnetized orb when capped so no XP is lost
-    if (this.xpOrbs.length >= MAX_XP_ORBS) {
-      const target = this.xpOrbs[0];
-      if (target) {
-        target.value += value;
-        if (target.value >= 25) {
-          target.radius = 7.5;
-          target.color = COLORS.xpLarge;
-        }
-      }
-      return;
-    }
-    this.xpOrbs.push({
-      x,
-      y,
-      vx,
-      vy,
-      value,
-      radius: value >= 25 ? 7.5 : 5.5,
-      color: value >= 25 ? COLORS.xpLarge : COLORS.xpSmall,
-      bobOffset: Math.random() * Math.PI * 2,
-    });
   }
 
   private flushDeferredHits(): void {
@@ -2674,6 +2626,8 @@ export class GameEngine {
       rerollsLeft: this.rerollsLeft,
       upgradeChoices: this.upgradeChoices,
       upgradeLevels: { ...this.upgradeLevels },
+      relicChoices: this.relicChoices,
+      ownedRelics: [...this.ownedRelics],
       boss: this.getActiveBoss(),
       banner: this.banner ? { ...this.banner } : null,
       selectedClass: this.save.selectedClass,
@@ -2728,13 +2682,14 @@ export class GameEngine {
       player: this.player,
       echos: this.echos,
       hazards: this.hazards.items,
+      biomeHazards: this.biomeHazards.items,
       crates: this.crates.items,
       altar: this.altars.active,
       shockwaves: this.vfx.shockwaves,
       projectiles: this.projectiles,
       enemies: this.enemies,
-      xpOrbs: this.xpOrbs,
-      pickups: this.pickups,
+      xpOrbs: this.loot.xpOrbs,
+      pickups: this.loot.pickups,
       particles: this.vfx.particles,
       corpses: this.vfx.corpses,
       flares: this.vfx.flares,

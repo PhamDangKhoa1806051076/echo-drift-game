@@ -8,6 +8,7 @@ export type GamePhase =
   | 'playing'
   | 'paused'
   | 'levelup'
+  | 'relic'
   | 'victory'
   | 'gameover';
 
@@ -47,6 +48,58 @@ export type HeroAttackKind =
   | 'fireball'
   | 'flask'
   | 'dagger';
+
+export type RelicId =
+  | 'bloodChalice'
+  | 'crackedClock'
+  | 'galeSigil'
+  | 'avariceBadge'
+  | 'stoneAegis'
+  | 'reaperEdge';
+
+export interface RunModifiers {
+  enemyHpMult: number;
+  enemySpeedMult: number;
+  enemyDmgMult: number;
+  shardMult: number;
+  shieldRegenExtraDelay: number;
+}
+
+export interface RelicDefinition {
+  id: RelicId;
+  title: string;
+  icon: string;
+  accent: string;
+  upsideLabel: string;
+  curseLabel: string;
+  description: string;
+  apply: (player: Player, mods: RunModifiers) => void;
+}
+
+export interface RelicChoice {
+  id: RelicId;
+  title: string;
+  icon: string;
+  accent: string;
+  upsideLabel: string;
+  curseLabel: string;
+  description: string;
+}
+
+export type BiomeHazardKind = 'icePatch' | 'flameVent';
+
+export interface BiomeHazard {
+  id: number;
+  kind: BiomeHazardKind;
+  x: number;
+  y: number;
+  radius: number;
+  timer: number;
+  cycle: number;
+  active: boolean;
+  telegraph: boolean;
+  tickTimer: number;
+}
 
 export type HazardKind = 'fire' | 'flask';
 
@@ -612,10 +665,12 @@ export interface GameSnapshot extends GameSettings {
   overdriveActive: boolean;
   overdriveTimer: number;
   overdriveDuration: number;
-  // Level-up Reroll
+  // Level-up Reroll & Relics
   rerollsLeft: number;
   upgradeChoices: UpgradeChoice[];
   upgradeLevels: Record<UpgradeId, number>;
+  relicChoices: RelicChoice[];
+  ownedRelics: RelicId[];
   // Boss & Banner
   boss: BossHudInfo | null;
   banner: BannerAlert | null;

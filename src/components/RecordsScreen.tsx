@@ -4,6 +4,7 @@ import type { LeaderboardEntry } from '../game/cloud';
 import { listRuns } from '../game/database';
 import type { RunRecord } from '../game/database';
 import { HERO_CLASSES, HERO_CLASS_MAP } from '../game/meta';
+import { getDailySeed } from '../game/rng';
 import type { DungeonMapId, GameSnapshot, HeroClassId } from '../game/types';
 import { formatTime } from './format';
 import { HeroPortrait } from './HeroPortrait';
@@ -36,10 +37,11 @@ interface RecordsScreenProps {
 }
 
 export function RecordsScreen({ snapshot, onBack }: RecordsScreenProps) {
-  const [tab, setTab] = useState<'local' | 'global'>('local');
+  const [tab, setTab] = useState<'local' | 'global' | 'daily'>('local');
   const [runs, setRuns] = useState<RunRecord[]>([]);
   const [status, setStatus] = useState('Đang đọc dữ liệu…');
   const [order, setOrder] = useState(ORDERS[0]);
+  const todaySeed = getDailySeed();
 
   const [mapFilter, setMapFilter] = useState<DungeonMapId | 'all'>('all');
   const [heroFilter, setHeroFilter] = useState<HeroClassId | 'all'>('all');
@@ -59,13 +61,44 @@ export function RecordsScreen({ snapshot, onBack }: RecordsScreenProps) {
   }, []);
 
   useEffect(() => {
-    if (tab !== 'global') return;
+    if (tab !== 'global' && tab !== 'daily') return;
     let cancelled = false;
     setLoadingBoard(true);
     setBoardStatus('');
     void import('../game/cloud').then(async (cloud) => {
       if (cancelled) return;
       setCurrentUserId(cloud.getActiveCloudUser()?.id ?? null);
+      if (tab === 'daily') {
+        const { entries, migrationPending, error } =
+          await cloud.fetchDailyLeaderboard({
+            seed: todaySeed,
+            mapId: mapFilter,
+            heroId: heroFilter,
+            limit: 30,
+          });
+        if (cancelled) return;
+        setLoadingBoard(false);
+        if (migrationPending) {
+          setBoard([]);
+          setBoardStatus(
+            'Bảng xếp hạng Ngày cần chạy migration SQL mới trên Supabase (supabase/migrations/20261229_add_daily_seed_leaderboard.sql).'
+          );
+          return;
+        }
+        if (error) {
+          setBoard([]);
+          setBoardStatus(`Không tải được bảng xếp hạng Ngày: ${error}`);
+          return;
+        }
+        setBoard(entries);
+        if (entries.length === 0) {
+          setBoardStatus(
+            `Chưa có kỷ lục Thử Thách Ngày (${todaySeed}) nào. Hãy vào trận đầu tiên!`
+          );
+        }
+        return;
+      }
+
       const { entries, error } = await cloud.fetchLeaderboard({
         mapId: mapFilter,
         heroId: heroFilter,
@@ -86,7 +119,7 @@ export function RecordsScreen({ snapshot, onBack }: RecordsScreenProps) {
     return () => {
       cancelled = true;
     };
-  }, [tab, mapFilter, heroFilter]);
+  }, [tab, mapFilter, heroFilter, todaySeed]);
 
   const totals: Array<[string, string]> = [
     ['Kỷ lục điểm', snapshot.highScore.toLocaleString()],
@@ -118,6 +151,12 @@ export function RecordsScreen({ snapshot, onBack }: RecordsScreenProps) {
             onClick={() => setTab('global')}
           >
             Xếp hạng
+          </button>
+          <button
+            aria-pressed={tab === 'daily'}
+            onClick={() => setTab('daily')}
+          >
+            Ngày ({todaySeed})
           </button>
         </div>
       </header>

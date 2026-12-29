@@ -23,6 +23,7 @@ import { HERO_CLASS_MAP } from './meta';
 import type {
   AltarEvent,
   AttackFlare,
+  BiomeHazard,
   Corpse,
   CourtyardPillar,
   Crate,
@@ -487,6 +488,7 @@ export class GameRenderer {
     for (const pk of state.pickups) this.drawPickup(pk);
 
     // Rings, hazards and shadows lie flat on the floor, underneath every character
+    this.drawBiomeHazards(state.biomeHazards);
     this.drawHazards(state);
     if (state.altar) this.drawAltar(state.altar);
     this.drawEchoLinks(state.echos);
@@ -805,6 +807,82 @@ export class GameRenderer {
       }
     }
     ctx.globalAlpha = 1;
+  }
+
+  private drawBiomeHazards(hazards: BiomeHazard[]): void {
+    if (hazards.length === 0) return;
+    const { ctx } = this;
+    const t = this.animTime;
+
+    for (const h of hazards) {
+      if (!this.inView(h.x, h.y, h.radius + 32)) continue;
+      if (h.kind === 'icePatch') {
+        ctx.save();
+        ctx.globalAlpha = 0.72;
+        ctx.drawImage(
+          this.frostGlow,
+          h.x - h.radius * 1.15,
+          h.y - h.radius * 0.95,
+          h.radius * 2.3,
+          h.radius * 1.9
+        );
+        ctx.strokeStyle = 'rgba(182, 232, 255, 0.34)';
+        ctx.lineWidth = 2;
+        ctx.setLineDash([14, 10]);
+        ctx.beginPath();
+        ctx.ellipse(h.x, h.y, h.radius, h.radius * 0.84, 0, 0, TAU);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.restore();
+        continue;
+      }
+
+      // Sunken Forge periodic flame vent
+      ctx.save();
+      if (h.active) {
+        const pulse = 0.92 + Math.sin(t * 22 + h.id) * 0.08;
+        ctx.globalAlpha = 0.88;
+        ctx.drawImage(
+          this.fireGlow,
+          h.x - h.radius * 1.2 * pulse,
+          h.y - h.radius * 1.05 * pulse,
+          h.radius * 2.4 * pulse,
+          h.radius * 2.1 * pulse
+        );
+        ctx.strokeStyle = 'rgba(255, 198, 118, 0.72)';
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        ctx.arc(h.x, h.y, h.radius * 0.92 * pulse, 0, TAU);
+        ctx.stroke();
+      } else if (h.telegraph) {
+        const blink = 0.45 + Math.abs(Math.sin(t * 14 + h.id)) * 0.45;
+        ctx.globalAlpha = blink;
+        ctx.fillStyle = 'rgba(224, 92, 46, 0.16)';
+        ctx.beginPath();
+        ctx.arc(h.x, h.y, h.radius, 0, TAU);
+        ctx.fill();
+        ctx.strokeStyle = '#ff9852';
+        ctx.lineWidth = 2.5;
+        ctx.setLineDash([8, 6]);
+        ctx.beginPath();
+        ctx.arc(h.x, h.y, h.radius, 0, TAU);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      } else {
+        // Dormant stone vent grate
+        ctx.globalAlpha = 0.55;
+        ctx.strokeStyle = 'rgba(130, 82, 56, 0.55)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(h.x, h.y, h.radius * 0.52, 0, TAU);
+        ctx.stroke();
+        ctx.fillStyle = 'rgba(38, 22, 18, 0.55)';
+        ctx.beginPath();
+        ctx.arc(h.x, h.y, h.radius * 0.42, 0, TAU);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
   }
 
   private drawAltar(altar: AltarEvent): void {

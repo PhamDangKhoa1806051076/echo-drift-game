@@ -2,6 +2,7 @@ import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
 import { EndScreen } from './components/EndScreen';
 import { Hud } from './components/Hud';
 import { PauseModal } from './components/PauseModal';
+import { RelicModal } from './components/RelicModal';
 import { StartScreen } from './components/StartScreen';
 import { UpgradeModal } from './components/UpgradeModal';
 import { loadGameImages } from './game/assets';
@@ -16,6 +17,7 @@ import type {
   GameSnapshot,
   HeroClassId,
   MetaUpgradeId,
+  RelicId,
   UpgradeId,
 } from './game/types';
 
@@ -196,6 +198,9 @@ export function App() {
   const handleResetMeta = () => engineRef.current?.resetMetaUpgrades();
   const handleSelectUpgrade = (id: UpgradeId) =>
     engineRef.current?.selectUpgrade(id);
+  const handleSelectRelic = (id: RelicId) =>
+    engineRef.current?.selectRelic(id);
+  const handleSkipRelic = () => engineRef.current?.skipRelic();
   const handleReroll = () => engineRef.current?.rerollUpgrades();
   const handleTriggerSkill = () => engineRef.current?.triggerSignatureSkill();
   const handleActivateOverdrive = () =>
@@ -335,7 +340,8 @@ export function App() {
       {snapshot &&
         (snapshot.phase === 'playing' ||
           snapshot.phase === 'paused' ||
-          snapshot.phase === 'levelup') && (
+          snapshot.phase === 'levelup' ||
+          snapshot.phase === 'relic') && (
           <Hud
             snapshot={snapshot}
             onTogglePause={handlePauseToggle}
@@ -351,6 +357,14 @@ export function App() {
           rerollsLeft={snapshot.rerollsLeft}
           onSelect={handleSelectUpgrade}
           onReroll={handleReroll}
+        />
+      )}
+
+      {snapshot?.phase === 'relic' && (
+        <RelicModal
+          choices={snapshot.relicChoices}
+          onSelect={handleSelectRelic}
+          onSkip={handleSkipRelic}
         />
       )}
 

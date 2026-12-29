@@ -1,4 +1,4 @@
-import type { DungeonMapId, HeroClassId, SaveData } from './types';
+import type { DungeonMapId, GameRunMode, HeroClassId, SaveData } from './types';
 
 /*
  * Game database: IndexedDB, built into every browser, so the game stays a set
@@ -23,6 +23,8 @@ export interface RunRecord {
   kills: number;
   level: number;
   upgrades: Record<string, number>;
+  mode?: GameRunMode;
+  seed?: number;
 }
 
 type RunSavedListener = (run: RunRecord) => void;

@@ -38,6 +38,7 @@ export interface LeaderboardEntry {
   time_sec: number;
   kills: number;
   level: number;
+  seed?: number | null;
   created_at: string;
 }
 
@@ -370,32 +371,16 @@ export async function renameCloudPlayer(
   return { ok: true, displayName: clean, error: null };
 }
 
-export async function pushRunToCloud(run: RunRecord): Promise<void> {
-  if (!supabase || !currentUser) return;
-  await supabase.from('runs').upsert(
-    {
-      user_id: currentUser.id,
-      id: run.id,
-      player_name: currentDisplayName,
-      hero_id: run.heroId,
-      map_id: run.mapId,
-      won: run.won,
-      score: Math.floor(run.score),
-      time_sec: run.time,
-      kills: Math.floor(run.kills),
-      level: Math.max(1, Math.floor(run.level)),
-      upgrades: run.upgrades,
-    },
-    { onConflict: 'user_id,id' }
-  );
+function isMissingSchemaError(message?: string): boolean {
+  if (!message) return false;
+  return /column .* does not exist|relation .* does not exist|schema cache/i.test(message);
 }
 
-export async function syncLocalRunsToCloud(runs: RunRecord[]): Promise<void> {
-  if (!supabase || !currentUser || runs.length === 0) return;
-  const rows = runs.slice(-100).map((run) => ({
-    user_id: currentUser!.id,
+function toBaseRunRow(run: RunRecord, userId: string, playerName: string) {
+  return {
+    user_id: userId,
     id: run.id,
-    player_name: currentDisplayName,
+    player_name: playerName,
     hero_id: run.heroId,
     map_id: run.mapId,
     won: run.won,
@@ -404,8 +389,42 @@ export async function syncLocalRunsToCloud(runs: RunRecord[]): Promise<void> {
     kills: Math.floor(run.kills),
     level: Math.max(1, Math.floor(run.level)),
     upgrades: run.upgrades,
+  };
+}
+
+export async function pushRunToCloud(run: RunRecord): Promise<void> {
+  if (!supabase || !currentUser) return;
+  const base = toBaseRunRow(run, currentUser.id, currentDisplayName);
+  const full = {
+    ...base,
+    mode: run.mode ?? 'standard',
+    seed: run.mode === 'daily' ? run.seed ?? null : null,
+  };
+  const { error } = await supabase
+    .from('runs')
+    .upsert(full, { onConflict: 'user_id,id' });
+  if (error && isMissingSchemaError(error.message)) {
+    await supabase.from('runs').upsert(base, { onConflict: 'user_id,id' });
+  }
+}
+
+export async function syncLocalRunsToCloud(runs: RunRecord[]): Promise<void> {
+  if (!supabase || !currentUser || runs.length === 0) return;
+  const slice = runs.slice(-100);
+  const fullRows = slice.map((run) => ({
+    ...toBaseRunRow(run, currentUser!.id, currentDisplayName),
+    mode: run.mode ?? 'standard',
+    seed: run.mode === 'daily' ? run.seed ?? null : null,
   }));
-  await supabase.from('runs').upsert(rows, { onConflict: 'user_id,id' });
+  const { error } = await supabase
+    .from('runs')
+    .upsert(fullRows, { onConflict: 'user_id,id' });
+  if (error && isMissingSchemaError(error.message)) {
+    const baseRows = slice.map((run) =>
+      toBaseRunRow(run, currentUser!.id, currentDisplayName)
+    );
+    await supabase.from('runs').upsert(baseRows, { onConflict: 'user_id,id' });
+  }
 }
 
 export async function fetchLeaderboard(opts: {
@@ -431,4 +450,48 @@ export async function fetchLeaderboard(opts: {
   const { data, error } = await q;
   if (error) return { entries: [], error: error.message };
   return { entries: (data ?? []) as LeaderboardEntry[], error: null };
+}
+
+export async function fetchDailyLeaderboard(opts: {
+  seed: number;
+  mapId?: DungeonMapId | 'all';
+  heroId?: HeroClassId | 'all';
+  limit?: number;
+}): Promise<{
+  entries: LeaderboardEntry[];
+  migrationPending: boolean;
+  error: string | null;
+}> {
+  if (!supabase) {
+    return { entries: [], migrationPending: false, error: 'Chưa kết nối Supabase.' };
+  }
+  let q = supabase
+    .from('daily_leaderboard')
+    .select(
+      'user_id, run_id, player_name, hero_id, map_id, won, score, time_sec, kills, level, seed, created_at'
+    )
+    .eq('seed', opts.seed)
+    .order('score', { ascending: false })
+    .order('time_sec', { ascending: false })
+    .limit(opts.limit ?? 30);
+
+  if (opts.mapId && opts.mapId !== 'all') q = q.eq('map_id', opts.mapId);
+  if (opts.heroId && opts.heroId !== 'all') q = q.eq('hero_id', opts.heroId);
+
+  const { data, error } = await q;
+  if (error) {
+    if (isMissingSchemaError(error.message)) {
+      return {
+        entries: [],
+        migrationPending: true,
+        error: null,
+      };
+    }
+    return { entries: [], migrationPending: false, error: error.message };
+  }
+  return {
+    entries: (data ?? []) as LeaderboardEntry[],
+    migrationPending: false,
+    error: null,
+  };
 }
