@@ -445,6 +445,7 @@ export class GameEngine {
     this.sound.setBgmIntensity(true);
     const map = this.getCurrentMap();
     this.phase = 'playing';
+    this.input.clearMouseState();
     this.runId = Date.now();
     this.runMode = mode;
     this.dailySeed = getDailySeed();
@@ -488,7 +489,7 @@ export class GameEngine {
     this.runMods = createDefaultRunModifiers();
     this.banner = {
       text: mode === 'daily' ? `THỬ THÁCH NGÀY · ${this.dailySeed}` : map.name.toUpperCase(),
-      subtext: `SPACE Dash · F ${HERO_CLASS_MAP[this.player.classId].skill.name} · E Overdrive`,
+      subtext: `Click trái Đánh · Chuột phải / F ${HERO_CLASS_MAP[this.player.classId].skill.name} · SPACE Dash`,
       color: mode === 'daily' ? '#f0cf88' : map.accent,
       life: 2.8,
     };
@@ -524,6 +525,7 @@ export class GameEngine {
 
   public returnToMenu(): void {
     this.phase = 'menu';
+    this.input.clearMouseState();
     this.sound.setBgmIntensity(false);
     this.echos = [];
     this.hazards.reset();
@@ -552,10 +554,12 @@ export class GameEngine {
   public setPaused(paused: boolean): void {
     if (paused && this.phase === 'playing') {
       this.phase = 'paused';
+      this.input.clearMouseState();
       this.sound.setBgmIntensity(false);
       this.emitSnapshot();
     } else if (!paused && this.phase === 'paused') {
       this.phase = 'playing';
+      this.input.clearMouseState();
       this.sound.setBgmIntensity(true);
       this.lastFrameTime = performance.now();
       this.emitSnapshot();
@@ -680,6 +684,12 @@ export class GameEngine {
   public triggerSignatureSkill(): void {
     const p = this.player;
     if (this.phase !== 'playing' || p.skillTimer > 0) return;
+
+    if (this.save.aimMode === 'mouse' && this.input.mouseActive) {
+      const worldX = this.input.mouseX + this.cameraX - this.viewWidth / 2;
+      const worldY = this.input.mouseY + this.cameraY - this.viewHeight / 2;
+      p.angle = Math.atan2(worldY - p.y, worldX - p.x);
+    }
 
     p.skillTimer = p.skillMaxCooldown;
     p.castTimer = 1;
@@ -1096,9 +1106,9 @@ export class GameEngine {
     p.fireTimer -= dt;
     const isMeleeOrTrap =
       p.attack === 'blades' || p.attack === 'hammer' || p.attack === 'flask';
-    const hasTarget =
+    const wantsAttack =
       this.save.aimMode === 'mouse'
-        ? this.input.mouseActive
+        ? this.input.mouseDown || this.input.consumePendingAttack()
         : isMeleeOrTrap
           ? this.findNearestEnemy(
               p.x,
@@ -1106,7 +1116,7 @@ export class GameEngine {
               p.attack === 'flask' ? 380 : 185 + p.projectileCount * 12
             ) !== null
           : this.enemies.length > 0;
-    if (p.fireTimer <= 0 && hasTarget) {
+    if (p.fireTimer <= 0 && wantsAttack) {
       p.fireTimer = 1 / (p.fireRate * rateMult);
       this.performHeroAttack(
         p.x,
@@ -1115,6 +1125,9 @@ export class GameEngine {
         Math.round(p.damage * dmgMult),
         false
       );
+    } else if (this.save.aimMode === 'mouse' && p.fireTimer > 0) {
+      // Drop queued tap when attack is still on cooldown so clicks don't fire late
+      this.input.consumePendingAttack();
     }
   }
 
@@ -1537,6 +1550,7 @@ export class GameEngine {
       this.spawnFloatingText(p.x, p.y - 44, '+20 ◈ · +35 HP · CỔ VẬT!', '#ffe28a', 17);
       this.relicChoices = relics;
       this.phase = 'relic';
+      this.input.clearMouseState();
       this.sound.setBgmIntensity(false);
       this.emitSnapshot();
     } else {
@@ -2413,6 +2427,7 @@ export class GameEngine {
 
     this.upgradeChoices = choices;
     this.phase = 'levelup';
+    this.input.clearMouseState();
     this.sound.setBgmIntensity(false);
     this.emitSnapshot();
   }
@@ -2431,6 +2446,7 @@ export class GameEngine {
 
   private triggerVictory(): void {
     this.phase = 'victory';
+    this.input.clearMouseState();
     this.sound.setBgmIntensity(false);
     this.score += 2000;
     this.save.wins += 1;
@@ -2444,6 +2460,7 @@ export class GameEngine {
 
   private triggerGameOver(): void {
     this.phase = 'gameover';
+    this.input.clearMouseState();
     this.sound.setBgmIntensity(false);
     this.recordStats(false);
     this.sound.playGameOver();

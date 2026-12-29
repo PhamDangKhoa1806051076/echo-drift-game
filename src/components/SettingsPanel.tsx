@@ -172,11 +172,11 @@ export function SettingsPanel({ snapshot, onChange }: SettingsPanelProps) {
       <section className="settings-group">
         <h3>Lối chơi</h3>
         <Choice
-          label="Ngắm bắn"
+          label="Ngắm & đánh"
           value={snapshot.aimMode}
           options={[
+            ['mouse', 'Click chuột'],
             ['auto', 'Tự động'],
-            ['mouse', 'Theo chuột'],
           ]}
           onChange={(aimMode) => onChange({ aimMode })}
         />

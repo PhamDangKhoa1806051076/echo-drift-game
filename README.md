@@ -6,8 +6,9 @@ Chọn một trong **6 nhân vật** (mỗi người một cơ chế đánh thư
 
 ## Cách chơi
 - `WASD` hoặc phím mũi tên: Di chuyển 8 hướng (tận dụng cột đá để chắn đạn địch)
+- `Click trái` (nhấn hoặc giữ): Đánh / bắn theo hướng con trỏ *(có thể đổi sang `Tự động` trong Cài đặt)*
+- `Click phải` hoặc `F`: Kỹ năng riêng của từng nhân vật
 - `Space` / `Shift`: **Echo Dash** (lướt nhanh miễn sát thương và để lại **Bóng Echo**; với *Void Stalker*, bấm `Space` lần nữa khi bóng còn sống để đổi chỗ!)
-- `F`: Kỹ năng riêng của từng nhân vật
 - `E` / `Q`: Kích hoạt **Chrono Overdrive** khi đầy năng lượng (`6s`)
 - `1` / `2` / `3` hoặc click chuột: Chọn thẻ nâng cấp khi lên cấp (`R` để đổi bộ thẻ)
 - `P` / `Esc` hoặc nút bánh răng: Tạm dừng & cài đặt

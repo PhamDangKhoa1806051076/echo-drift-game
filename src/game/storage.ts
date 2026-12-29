@@ -113,7 +113,7 @@ export function parseSave(raw: unknown): SaveData {
         : 'auto',
     fpsLimit: parsed.fpsLimit === 30 ? 30 : 60,
     showFps: Boolean(parsed.showFps),
-    aimMode: parsed.aimMode === 'mouse' ? 'mouse' : 'auto',
+    aimMode: parsed.aimMode === 'auto' ? 'auto' : 'mouse',
     screenShake: parsed.screenShake !== false,
     showDamageNumbers: parsed.showDamageNumbers !== false,
     selectedClass: unlockedSet.has(selectedClass) ? selectedClass : 'ranger',

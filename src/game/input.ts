@@ -3,10 +3,15 @@ export class InputHandler {
   public mouseX = 0;
   public mouseY = 0;
   public mouseActive = false;
+  public mouseDown = false;
+  private pendingAttack = false;
 
   private onKeyDownBound: (e: KeyboardEvent) => void;
   private onKeyUpBound: (e: KeyboardEvent) => void;
   private onMouseMoveBound: (e: MouseEvent) => void;
+  private onMouseDownBound: (e: MouseEvent) => void;
+  private onMouseUpBound: (e: MouseEvent) => void;
+  private onContextMenuBound: (e: MouseEvent) => void;
   private onClickBound: (e: MouseEvent) => void;
   private onBlurBound: () => void;
 
@@ -41,14 +46,34 @@ export class InputHandler {
     this.onKeyDownBound = this.handleKeyDown.bind(this);
     this.onKeyUpBound = this.handleKeyUp.bind(this);
     this.onMouseMoveBound = this.handleMouseMove.bind(this);
+    this.onMouseDownBound = this.handleMouseDown.bind(this);
+    this.onMouseUpBound = this.handleMouseUp.bind(this);
+    this.onContextMenuBound = this.handleContextMenu.bind(this);
     this.onClickBound = this.handleClick.bind(this);
     this.onBlurBound = this.handleBlur.bind(this);
 
     window.addEventListener('keydown', this.onKeyDownBound);
     window.addEventListener('keyup', this.onKeyUpBound);
     this.element.addEventListener('mousemove', this.onMouseMoveBound);
+    this.element.addEventListener('mousedown', this.onMouseDownBound);
+    window.addEventListener('mouseup', this.onMouseUpBound);
+    this.element.addEventListener('contextmenu', this.onContextMenuBound);
     this.element.addEventListener('click', this.onClickBound);
     window.addEventListener('blur', this.onBlurBound);
+  }
+
+  private updatePointer(e: MouseEvent): void {
+    const rect = this.element.getBoundingClientRect();
+    this.mouseX = e.clientX - rect.left;
+    this.mouseY = e.clientY - rect.top;
+    this.mouseActive = true;
+  }
+
+  private isUiTarget(target: EventTarget | null): boolean {
+    return (
+      target instanceof HTMLElement &&
+      target.closest('button, input, select, textarea, a, label') !== null
+    );
   }
 
   private handleKeyDown(e: KeyboardEvent): void {
@@ -56,13 +81,7 @@ export class InputHandler {
     // A focused settings slider needs the arrow keys for itself
     if (
       !(e.target instanceof HTMLInputElement) &&
-      [
-        'ArrowUp',
-        'ArrowDown',
-        'ArrowLeft',
-        'ArrowRight',
-        'Space',
-      ].includes(code)
+      ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(code)
     ) {
       e.preventDefault();
     }
@@ -99,10 +118,30 @@ export class InputHandler {
   }
 
   private handleMouseMove(e: MouseEvent): void {
-    const rect = this.element.getBoundingClientRect();
-    this.mouseX = e.clientX - rect.left;
-    this.mouseY = e.clientY - rect.top;
-    this.mouseActive = true;
+    this.updatePointer(e);
+  }
+
+  private handleMouseDown(e: MouseEvent): void {
+    if (this.isUiTarget(e.target)) return;
+    this.updatePointer(e);
+    if (e.button === 0) {
+      this.mouseDown = true;
+      this.pendingAttack = true;
+    } else if (e.button === 2) {
+      this.onSkillPressed?.();
+    }
+  }
+
+  private handleMouseUp(e: MouseEvent): void {
+    if (e.button === 0) {
+      this.mouseDown = false;
+    }
+  }
+
+  private handleContextMenu(e: MouseEvent): void {
+    if (!this.isUiTarget(e.target)) {
+      e.preventDefault();
+    }
   }
 
   /** A button pressed with the mouse hands Enter back to the game. */
@@ -113,6 +152,18 @@ export class InputHandler {
 
   private handleBlur(): void {
     this.keys.clear();
+    this.clearMouseState();
+  }
+
+  public consumePendingAttack(): boolean {
+    if (!this.pendingAttack) return false;
+    this.pendingAttack = false;
+    return true;
+  }
+
+  public clearMouseState(): void {
+    this.mouseDown = false;
+    this.pendingAttack = false;
   }
 
   public getMoveVector(): { x: number; y: number } {
@@ -135,6 +186,9 @@ export class InputHandler {
     window.removeEventListener('keydown', this.onKeyDownBound);
     window.removeEventListener('keyup', this.onKeyUpBound);
     this.element.removeEventListener('mousemove', this.onMouseMoveBound);
+    this.element.removeEventListener('mousedown', this.onMouseDownBound);
+    window.removeEventListener('mouseup', this.onMouseUpBound);
+    this.element.removeEventListener('contextmenu', this.onContextMenuBound);
     this.element.removeEventListener('click', this.onClickBound);
     window.removeEventListener('blur', this.onBlurBound);
   }

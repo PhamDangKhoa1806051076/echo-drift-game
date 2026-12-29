@@ -138,8 +138,9 @@ export function StartScreen({
 
       <footer className="open-footer-controls">
         <span><kbd>WASD</kbd> Di chuyển</span>
+        <span><kbd>Click trái</kbd> Đánh</span>
+        <span><kbd>Click phải / F</kbd> Kỹ năng</span>
         <span><kbd>SPACE</kbd> Echo Dash</span>
-        <span><kbd>F</kbd> Kỹ năng</span>
         <span><kbd>E</kbd> Overdrive</span>
         <span><kbd>P</kbd> Tạm dừng</span>
       </footer>

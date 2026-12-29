@@ -194,7 +194,7 @@ export function Hud({
           <span className="action-label action-label--skill">
             {snapshot.skillIcon}{' '}
             {skillReady ? snapshot.skillName : `${snapshot.skillCooldownLeft.toFixed(1)}s`}{' '}
-            <kbd>F</kbd>
+            <kbd>RClick / F</kbd>
           </span>
           <div className="od-bar">
             <div
