@@ -5,11 +5,10 @@ import {
   MAX_PARTICLES,
   MAX_SHOCKWAVES,
 } from '../src/game/constants';
-import { createInitialPlayer } from '../src/game/playerFactory';
 import { createSeededRng } from '../src/game/rng';
-import { parseSave } from '../src/game/storage';
 import { VfxSystem } from '../src/game/vfxSystem';
 import { WaveDirector } from '../src/game/waveDirector';
+import { makePlayer, noop } from './fixtures';
 
 describe('WaveDirector, VfxSystem & AltarSystem', () => {
   it('spawns identical enemy wave sequences for identical seeds', () => {
@@ -27,7 +26,7 @@ describe('WaveDirector, VfxSystem & AltarSystem', () => {
         spawnEnemy: (kind) => spawns.push(kind),
         spawnEnemyAt: (kind) => spawns.push(`at:${kind}`),
         spawnBoss: (kind) => spawns.push(`boss:${kind}`),
-        showBanner: () => {},
+        showBanner: noop,
       });
       for (let i = 0; i < 12; i++) {
         time += 1.5;
@@ -36,8 +35,9 @@ describe('WaveDirector, VfxSystem & AltarSystem', () => {
       return spawns;
     };
 
-    expect(run(20261229)).toEqual(run(20261229));
-    expect(run(20261229).length).toBeGreaterThan(5);
+    const first = run(20261229);
+    expect(first).toEqual(run(20261229));
+    expect(first.length).toBeGreaterThan(5);
   });
 
   it('spawns mini-boss at 03:00 and final boss at 05:00 once each', () => {
@@ -51,10 +51,10 @@ describe('WaveDirector, VfxSystem & AltarSystem', () => {
       getMap: () => DUNGEON_MAP_BY_ID.ruins,
       getPlayerPos: () => ({ x: 1000, y: 700 }),
       rng: () => 0.5,
-      spawnEnemy: () => {},
-      spawnEnemyAt: () => {},
+      spawnEnemy: noop,
+      spawnEnemyAt: noop,
       spawnBoss: (kind) => bosses.push(kind),
-      showBanner: () => {},
+      showBanner: noop,
     });
 
     time = 180;
@@ -92,9 +92,9 @@ describe('WaveDirector, VfxSystem & AltarSystem', () => {
   });
 
   it('spawns and claims Bệ Huyết Ấn after holding inside for holdSeconds', () => {
-    const player = createInitialPlayer(parseSave({}), DUNGEON_MAP_BY_ID.ruins);
-    let time = 76;
+    const player = makePlayer();
     const onClaimed = vi.fn();
+    let time = 76;
     let id = 1;
     const altars = new AltarSystem({
       nextId: () => id++,
@@ -103,7 +103,7 @@ describe('WaveDirector, VfxSystem & AltarSystem', () => {
       getTime: () => time,
       rng: () => 0.5,
       onClaimed,
-      showBanner: () => {},
+      showBanner: noop,
     });
 
     altars.update(0.1);

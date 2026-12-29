@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { createSeededRng } from '../src/game/rng';
 import {
   UPGRADES,
   createInitialUpgradeLevels,
@@ -8,45 +9,52 @@ import {
 describe('upgrades deck filtering & evolutions', () => {
   it('never deals ranged bow cards to melee heroes', () => {
     const levels = createInitialUpgradeLevels();
-    const meleeForbidden = new Set(['rangerVolley', 'rangerPierce', 'rangerDraw', 'evoRangerStorm']);
+    const rng = createSeededRng(101);
+    const meleeForbidden = new Set([
+      'rangerVolley',
+      'rangerPierce',
+      'rangerDraw',
+      'evoRangerStorm',
+    ]);
+
     for (let i = 0; i < 40; i++) {
-      const duelist = rollUpgradeChoices(levels, 'duelist', 3);
-      const warden = rollUpgradeChoices(levels, 'warden', 3);
-      for (const card of [...duelist, ...warden]) {
-        expect(meleeForbidden.has(card.id)).toBe(false);
-      }
+      const picks = [
+        ...rollUpgradeChoices(levels, 'duelist', 3, rng),
+        ...rollUpgradeChoices(levels, 'warden', 3, rng),
+      ];
+      expect(picks.every((card) => !meleeForbidden.has(card.id))).toBe(true);
     }
   });
 
   it('excludes legacy upgrade IDs from active UPGRADES pool', () => {
     const ids = new Set<string>(UPGRADES.map((u) => u.id));
-    expect(ids.has('multiShot')).toBe(false);
-    expect(ids.has('pierce')).toBe(false);
-    expect(ids.has('splashFire')).toBe(false);
-    expect(ids.has('evoSoulPiercer')).toBe(false);
+    for (const legacyId of ['multiShot', 'pierce', 'splashFire', 'evoSoulPiercer']) {
+      expect(ids.has(legacyId)).toBe(false);
+    }
   });
 
   it('unlocks class evolution when prerequisite levels are reached', () => {
     const levels = createInitialUpgradeLevels();
     levels.duelistReach = 2;
     levels.duelistFlow = 2;
+    const rng = createSeededRng(202);
+
     let sawEvo = false;
-    for (let i = 0; i < 30; i++) {
-      const picks = rollUpgradeChoices(levels, 'duelist', 3);
-      if (picks.some((c) => c.id === 'evoDuelistTempest')) {
-        sawEvo = true;
-        break;
-      }
+    for (let i = 0; i < 30 && !sawEvo; i++) {
+      sawEvo = rollUpgradeChoices(levels, 'duelist', 3, rng).some(
+        (c) => c.id === 'evoDuelistTempest'
+      );
     }
     expect(sawEvo).toBe(true);
   });
 
   it('attaches explicit archetype tags instead of guessing from array length', () => {
     const levels = createInitialUpgradeLevels();
-    levels.meleeArmor = 0;
+    const rng = createSeededRng(303);
     const foundTags = new Set<string>();
+
     for (let i = 0; i < 50; i++) {
-      for (const c of rollUpgradeChoices(levels, 'warden', 3)) {
+      for (const c of rollUpgradeChoices(levels, 'warden', 3, rng)) {
         if (c.classTag) foundTags.add(c.classTag);
       }
     }

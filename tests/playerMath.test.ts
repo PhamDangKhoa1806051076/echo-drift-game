@@ -1,13 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { ARENA_HEIGHT, ARENA_WIDTH, DUNGEON_MAP_BY_ID } from '../src/game/constants';
+import { ARENA_HEIGHT } from '../src/game/constants';
 import {
   calcXpToNext,
   clampToArena,
-  createInitialPlayer,
   resolvePillarCollision,
   rollPlayerDamage,
 } from '../src/game/playerFactory';
-import { parseSave } from '../src/game/storage';
+import { makePlayer } from './fixtures';
 
 describe('playerFactory math & physics helpers', () => {
   it('increases XP thresholds strictly monotonically', () => {
@@ -17,7 +16,7 @@ describe('playerFactory math & physics helpers', () => {
   });
 
   it('guarantees critical hits during post-dash Ambush window', () => {
-    const p = createInitialPlayer(parseSave({ selectedClass: 'duelist' }), DUNGEON_MAP_BY_ID.ruins);
+    const p = makePlayer('duelist');
     p.critChance = 0;
     p.ambushCritBonus = 0.5;
     p.ambushTimer = 1.0;
@@ -32,7 +31,6 @@ describe('playerFactory math & physics helpers', () => {
     clampToArena(e);
     expect(e.x).toBe(33);
     expect(e.y).toBe(ARENA_HEIGHT - 33);
-    expect(e.x).toBeLessThan(ARENA_WIDTH);
   });
 
   it('separates entity out of pillar collider', () => {
